@@ -141,9 +141,11 @@ Mapping from the prototype: the old single `category` string becomes rows in `ph
   package.json
   .env.example
   server/
-    index.js                app wiring, middleware, static, listen
-    config.js               env parsing (zod); fails fast on bad config
+    index.js                entry point: config, open + migrate DB, listen, graceful shutdown
+    app.js                  createApp({ config, db }): middleware, routes, static (no listen; used by tests)
+    config.js               env parsing (zod); fails fast on bad config; loads .env via process.loadEnvFile
     db.js                   better-sqlite3 handle, migrations runner
+    migrate.js              CLI for npm run migrate
     migrations/001_init.sql
     seed.js                 optional demo content (npm run seed)
     auth.js                 login, logout, requireAdmin, csrf
@@ -308,7 +310,12 @@ npm test               # node --test
 - Commit small and often. One phase per branch if using Git.
 - Do not invent photographer content (bio, prices, testimonials). Leave clearly marked placeholders for the owner to fill.
 
-## 14. Open questions for the owner
+## 14. Progress log
+
+- **Phase 1 (done):** Express 5 app with helmet CSP, `/api/health`, JSON 404/error handling, migration runner and `001_init.sql` (schema above plus indexes on `photos.series_id` and `inquiries(status, created_at)`). Prototype moved into `public/`; it runs on its built-in sample data because `window.claude` is absent. CSP still allows Google Fonts until Phase 6. Tests: `npm test` runs `test/**/*.test.js` (`test/helpers.js` builds an in-memory app).
+- Notes found while porting: the prototype has no engine unit tests yet (write `test/engine.test.js` from scratch). `assistant-ui.js` sets `innerHTML` for the engine's SVG diagram (engine output, not user data; review when touching it). On a 390px phone the top nav overflows and "Inquire" is off-screen; fix in Phase 6. `index.html` `<title>` still says "Photographer portfolio and assistant", and the brand link reads "Ines Calloway" until the script runs.
+
+## 15. Open questions for the owner
 
 Ask before building the affected parts:
 1. Currency and real rate card (the prototype uses placeholder USD figures).

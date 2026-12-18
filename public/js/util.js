@@ -50,7 +50,7 @@ export function toast(msg) {
 export async function copyText(text, quiet) {
   try { await navigator.clipboard.writeText(text); if (!quiet) toast('Copied to clipboard'); return true; } catch { /* fall through */ }
   try {
-    const ta = h('textarea', { style: 'position:fixed;opacity:0;top:0' }); ta.value = text; document.body.append(ta); ta.select();
+    const ta = h('textarea'); Object.assign(ta.style, { position: 'fixed', opacity: '0', top: '0' }); ta.value = text; document.body.append(ta); ta.select();
     const ok = document.execCommand('copy'); ta.remove(); if (ok && !quiet) toast('Copied to clipboard'); return ok;
   } catch { return false; }
 }
