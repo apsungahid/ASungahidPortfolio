@@ -340,6 +340,15 @@ npm test               # node --test
   - "Load sample content" is gone from the Studio: demo content is `npm run seed` only. The Data tab has "Download backup" (`GET /api/admin/export`, which excludes the admin table and sessions).
   - `util.saveFile` now downloads with a Blob and a temporary link (the prototype's capability branch is removed).
   - Studio repaints when its last dialog closes, because repaints are skipped while a dialog is open.
+- **Phase 4 (done):** booking form to DB, Studio status workflow and notes, optional email. Decisions:
+  - Migration `003` adds `reference` (unique, e.g. `Q-261218-587DE3`, shown to the visitor), `alt_date`, `hours`, `images`, `usage`, `travel`, `consent_at` to `inquiries`. The IP address is not stored.
+  - Shared rules: `validateInquiry` and `BUDGETS` moved to `public/js/inquiry-rules.js` (pure). The server runs the same function after a zod shape check with length caps, using the saved rate card (or the sample one until the site is set up) and "today" minus one day so visitors in time zones ahead of UTC are not refused. A 400 includes `field` and `fields` so the form can point at the field.
+  - One-line fields (name, email, phone, location) refuse line breaks and control characters.
+  - Rate limit: 5 accepted enquiries per hour per IP (`skipFailedRequests`), so a visitor correcting a rejected field is not locked out. Honeypot field `website` (off-screen, `aria-hidden`, `tabindex=-1`): if filled, the server answers 201 with a fake reference and stores and emails nothing.
+  - Email: `server/mail.js` (nodemailer) is a no-op unless `SMTP_HOST` is set. It sends to `NOTIFY_EMAIL`, or the site email, with Reply-To set to the client. Sending happens after the response; a mail failure is logged and never loses the enquiry. New env vars: `SMTP_SECURE` (defaults from port 465), `SMTP_FROM`.
+  - Admin: `GET /api/admin/inquiries?status=` and `PATCH /api/admin/inquiries/:id` (`status`, `adminNotes`). No delete endpoint (the brief does not list one).
+  - Studio cards show the reference, a private Notes box with "Save notes", and a "Reply by email" mailto link.
+  - Fixed a prototype bug: when a field error cleared on blur, the form jumped up during the click, so the next click (consent box, Send) could miss. Error lines now reserve their height in `.inq`.
 - Still to do from the porting plan: replace the Assistant's "Ask Claude" button with "Copy as prompt" (Phase 5), and remove the remaining `window.claude` references in `main.js` and `util.cap`.
 - Notes found while porting: the prototype has no engine unit tests yet (write `test/engine.test.js` from scratch). `assistant-ui.js` sets `innerHTML` for the engine's SVG diagram (engine output, not user data; review when touching it). On a 390px phone the top nav overflows and "Inquire" is off-screen; fix in Phase 6. `index.html` `<title>` still says "Photographer portfolio and assistant", and the brand link reads "Ines Calloway" until the script runs.
 

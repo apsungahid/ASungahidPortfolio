@@ -7,7 +7,7 @@ import { openDb, migrate, listMigrations } from '../server/db.js';
 
 test('migrations create every table in the brief', () => {
   const db = openDb(':memory:');
-  assert.deepEqual(migrate(db), ['001_init.sql', '002_site_location_placeholder_art.sql']);
+  assert.deepEqual(migrate(db), listMigrations().map(m => m.name));
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").pluck().all();
   for (const t of ['site', 'categories', 'series', 'photos', 'photo_categories', 'gear_items', 'shoot_plans', 'inquiries', 'admin', 'schema_migrations']) {
     assert.ok(tables.includes(t), `missing table ${t}`);
@@ -18,7 +18,7 @@ test('migrate is idempotent', () => {
   const db = openDb(':memory:');
   migrate(db);
   assert.deepEqual(migrate(db), []);
-  assert.equal(db.prepare('SELECT COUNT(*) FROM schema_migrations').pluck().get(), 2);
+  assert.equal(db.prepare('SELECT COUNT(*) FROM schema_migrations').pluck().get(), listMigrations().length);
   const cols = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
   assert.ok(cols('site').includes('location'));
   assert.ok(cols('photos').includes('art_json'));

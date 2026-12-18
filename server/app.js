@@ -4,8 +4,9 @@ import helmet from 'helmet';
 import { publicRoutes } from './routes/public.js';
 import { adminRoutes } from './routes/admin.js';
 import { sessionMiddleware, authRoutes, requireAdmin, csrf } from './auth.js';
+import { createMailer } from './mail.js';
 
-export function createApp({ config, db }) {
+export function createApp({ config, db, mailer = createMailer(config) }) {
   const app = express();
   app.disable('x-powered-by');
   if (config.isProd) app.set('trust proxy', 'loopback'); // Caddy on the same host
@@ -39,7 +40,7 @@ export function createApp({ config, db }) {
     res.status(dbOk ? 200 : 503).json({ ok: dbOk, db: dbOk ? 'ok' : 'unavailable' });
   });
 
-  app.use('/api', publicRoutes(db));
+  app.use('/api', publicRoutes(db, { mailer }));
 
   app.use('/api/admin', sessionMiddleware(config, db), authRoutes(db));
   app.use('/api/admin', requireAdmin, csrf, adminRoutes(db, config));
@@ -56,7 +57,7 @@ export function createApp({ config, db }) {
     const status = err.status || err.statusCode || 500;
     if (status >= 500) console.error(err);
     const message = status >= 500 ? 'Something went wrong on the server.' : (err.expose && err.message) || 'Bad request';
-    if (req.path.startsWith('/api')) res.status(status).json({ error: message });
+    if (req.path.startsWith('/api')) res.status(status).json(err.fields && status < 500 ? { error: message, field: err.field, fields: err.fields } : { error: message });
     else res.status(status).type('text').send(message);
   });
 

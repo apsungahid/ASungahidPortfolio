@@ -8,6 +8,7 @@ import sharp from 'sharp';
 import exifr from 'exifr';
 import { makeApp } from './helpers.js';
 import { setAdmin } from '../server/auth.js';
+import { listMigrations } from '../server/db.js';
 
 const EMAIL = 'owner@example.test', PASSWORD = 'correct horse battery';
 const GPS = { IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '14/1 35/1 0/1', GPSLongitudeRef: 'E', GPSLongitude: '120/1 58/1 0/1' } };
@@ -360,7 +361,7 @@ describe('categories, series, gear, site, export', () => {
       const res = await s.agent.get('/api/admin/export').expect(200);
       assert.match(res.headers['content-disposition'], /attachment; filename="portfolio-export-/);
       assert.equal(res.body.photos.length, 16);
-      assert.equal(res.body.schemaVersion, 2);
+      assert.equal(res.body.schemaVersion, listMigrations().at(-1).version);
       assert.doesNotMatch(res.text, /argon2|password_hash|pf\.sid|"sess"/);
       await request(s.app).get('/api/admin/export').expect(401);
     } finally { s.cleanup(); }

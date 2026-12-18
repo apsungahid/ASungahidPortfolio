@@ -267,3 +267,13 @@ body.as-open #assistant { transform: none; visibility: visible; }
 /* Studio sign-in */
 .login { display: grid; gap: 14px; max-width: 420px; margin-top: 22px; }
 .login .f input { background: var(--bg2); border: 1px solid var(--line); border-radius: 2px; padding: 10px; }
+
+/* Booking form honeypot: off-screen for people, still in the form for bots */
+.hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.inq-notes { margin: 12px 0; }
+.inq-notes textarea { background: var(--bg2); border: 1px solid var(--line); border-radius: 2px; padding: 9px 10px; width: 100%; }
+
+/* Booking form: reserve a line for each field's error so the layout does not jump when an
+   error clears on blur (the jump made the next click land on the wrong spot). */
+.inq .err, .inq .err:empty { display: block; min-height: 1.35em; margin-top: 2px; }
+.inq .f { gap: 2px; }

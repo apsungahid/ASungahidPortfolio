@@ -277,6 +277,24 @@ export function adminRoutes(db, config) {
     res.json(S.site(db.prepare('SELECT * FROM site WHERE id = 1').get()));
   });
 
+  // ---- inquiries ----
+  const inquiryList = z.object({ status: z.enum(['new', 'replied', 'booked']).optional() }).strict();
+  const inquiryPatch = z.object({ status: z.enum(['new', 'replied', 'booked']), adminNotes: text(5000) }).partial().strict()
+    .refine(v => Object.keys(v).length > 0, 'nothing to change');
+  const inquiryById = db.prepare('SELECT * FROM inquiries WHERE id = ?');
+  r.get('/inquiries', (req, res) => {
+    const { status = null } = parse(inquiryList, req.query);
+    res.json(db.prepare('SELECT * FROM inquiries WHERE (? IS NULL OR status = ?) ORDER BY created_at DESC, id DESC').all(status, status).map(S.inquiry));
+  });
+  r.patch('/inquiries/:id', (req, res) => {
+    const qid = parse(id, req.params.id);
+    const cur = mustExist(inquiryById, qid, 'Enquiry');
+    const v = parse(inquiryPatch, req.body ?? {});
+    db.prepare("UPDATE inquiries SET status = ?, admin_notes = ?, updated_at = datetime('now') WHERE id = ?")
+      .run(v.status ?? cur.status, 'adminNotes' in v ? v.adminNotes : cur.admin_notes, qid);
+    res.json(S.inquiry(inquiryById.get(qid)));
+  });
+
   // ---- export: everything except credentials and sessions ----
   r.get('/export', (req, res) => {
     const all = t => db.prepare(`SELECT * FROM ${t}`).all();

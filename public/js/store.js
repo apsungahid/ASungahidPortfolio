@@ -34,7 +34,7 @@ export const allCategories = () => [...new Set([...state.categoryList.map(c => c
 async function api(path, opts = {}) {
   const res = await fetch('/api' + path, { credentials: 'same-origin', ...opts, headers: { Accept: 'application/json', ...(opts.headers || {}) } });
   const body = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) { const e = new Error((body && body.error) || `Request failed (${res.status})`); e.status = res.status; throw e; }
+  if (!res.ok) { const e = new Error((body && body.error) || `Request failed (${res.status})`); e.status = res.status; e.field = body && body.field; throw e; }
   return body;
 }
 
@@ -82,7 +82,7 @@ function useSample(key) { state[key] = clone(SAMPLE[key]); state.usingSample[key
 
 async function loadPublic() {
   const [site, cats, series, photos, gear] = await Promise.all(['/site', '/categories', '/series', '/photos', '/gear'].map(p => api(p)));
-  state.categoryList = [];
+  state.categoryList = []; state.inquiries = [];
   applySite(site, cats);
   if (photos.length) { state.photos = photos.map(toPhoto); state.usingSample.photos = false; } else useSample('photos');
   // Series only make sense with their photos: if photos are sample, series are too.
@@ -124,8 +124,9 @@ async function adminApi(path, { method = 'GET', body, form } = {}) {
 }
 
 async function loadAdmin() {
-  const [photos, cats, series, gear, site] = await Promise.all(['/photos', '/categories', '/series', '/gear', '/site'].map(p => adminApi(p)));
+  const [photos, cats, series, gear, site, inquiries] = await Promise.all(['/photos', '/categories', '/series', '/gear', '/site', '/inquiries'].map(p => adminApi(p)));
   state.categoryList = cats;
+  state.inquiries = inquiries.map(q => ({ ...q, id: String(q.id) }));
   applySite(site, cats);
   if (photos.length) { state.photos = photos.map(toPhoto); state.usingSample.photos = false; } else useSample('photos');
   if (series.length) { state.series = series.map(toSeries); state.usingSample.series = false; } else { state.series = []; state.usingSample.series = false; }
@@ -237,13 +238,23 @@ export async function exportData() {
   return res.text();
 }
 
-export async function setInquiryStatus() { throw new Error('Enquiry status changes arrive in the next phase.'); }
+export async function setInquiryStatus(id, status) {
+  await adminApi('/inquiries/' + id, { method: 'PATCH', body: { status } }); await refresh();
+}
+export async function saveInquiryNotes(id, adminNotes) {
+  await adminApi('/inquiries/' + id, { method: 'PATCH', body: { adminNotes } }); await refresh();
+}
 
-// Returns { ok:false, reason:'unavailable' } until POST /api/inquiries exists, so the
-// form falls back to its copy-and-email path.
+// Sends the booking form. The server re-validates everything and answers with a reference.
+// Returns { ok, entry, reason, error, field } so the form can show what went wrong.
 export async function submitInquiry(values) {
-  const entry = { ...values, id: uid('q'), status: 'new', createdAt: new Date().toISOString() };
-  return { ok: false, entry, reason: 'unavailable' };
+  const entry = { ...values };
+  try {
+    const res = await api('/inquiries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
+    return { ok: true, entry: { ...entry, id: res.reference } };
+  } catch (e) {
+    return { ok: false, entry, reason: e.status === 429 ? 'rate' : e.status === 400 ? 'invalid' : 'unavailable', error: e.message, field: e.field };
+  }
 }
 
 // ---- saved assistant plans: this browser for now; the database for the photographer in phase 5 ----

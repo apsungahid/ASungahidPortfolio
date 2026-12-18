@@ -1,35 +1,14 @@
 // Booking form: validation is a pure function so it can be tested; the view only renders it.
-import { h, $, socialLinks, today, addDaysISO, debounce, copyText, money, longDate } from './util.js';
+import { h, $, socialLinks, today, addDaysISO, copyText, money, longDate } from './util.js';
 import { state, submitInquiry } from './store.js';
 import { draftQuote } from './engine.js';
+import { validateInquiry, BUDGETS } from './inquiry-rules.js';
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-export const BUDGETS = [['', 'Prefer not to say'], ['<1k', 'Under 1,000'], ['1-3k', '1,000 to 3,000'], ['3-8k', '3,000 to 8,000'], ['8k+', 'Over 8,000']];
-
-export function validateInquiry(v, site, todayISO = today()) {
-  const e = {}, t = s => String(s ?? '').trim(), validDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new Date(s + 'T12:00:00'));
-  if (t(v.name).length < 2 || t(v.name).length > 80) e.name = 'Enter your name (2 to 80 characters).';
-  if (!EMAIL.test(t(v.email))) e.email = 'Enter an email address like name@example.com.';
-  if (t(v.phone) && !/^[+()\d\s.-]{7,20}$/.test(t(v.phone))) e.phone = 'Use digits, spaces, + and - only, 7 to 20 characters, or leave it empty.';
-  if (!site.rates.some(r => r.key === v.type)) e.type = 'Choose a type of shoot.';
-  if (!validDate(t(v.date))) e.date = 'Choose the date you have in mind.';
-  else if (t(v.date) <= todayISO) e.date = 'Choose a date after today.';
-  else if (t(v.date) > addDaysISO(todayISO, 730)) e.date = 'Choose a date within the next two years.';
-  if (t(v.altDate) && (!validDate(t(v.altDate)) || t(v.altDate) <= todayISO)) e.altDate = 'The backup date must be after today, or leave it empty.';
-  if (t(v.location).length < 2 || t(v.location).length > 120) e.location = 'Tell me where the shoot would be (2 to 120 characters).';
-  const hrs = Number(v.hours), img = Number(v.images);
-  if (!Number.isInteger(hrs) || hrs < 1 || hrs > 24) e.hours = 'Enter a whole number of hours from 1 to 24.';
-  if (!Number.isInteger(img) || img < 1 || img > 400) e.images = 'Enter a whole number of images from 1 to 400.';
-  if (!site.usage.some(u => u.key === v.usage)) e.usage = 'Choose how the images will be used.';
-  if (!site.travel.some(x => x.key === v.travel)) e.travel = 'Choose a travel option.';
-  if (t(v.message).length < 20) e.message = `Add a little more detail (${20 - t(v.message).length} more characters).`;
-  else if (t(v.message).length > 1500) e.message = 'Keep the message under 1,500 characters.';
-  if (!v.consent) e.consent = 'Please confirm you are happy to be contacted about this enquiry.';
-  return e;
-}
+export { validateInquiry, BUDGETS };
 
 export const inquiryDraft = { v: null };
-const blank = site => ({ name: '', email: '', phone: '', type: site.rates[0].key, date: '', altDate: '', location: '', hours: site.rates[0].baseHours, images: site.rates[0].baseImages, usage: site.usage[1] ? site.usage[1].key : site.usage[0].key, travel: site.travel[0].key, budget: '', message: '', consent: false });
+// `website` is a honeypot: hidden from people, filled in by naive bots, discarded by the server.
+const blank = site => ({ website: '', name: '', email: '', phone: '', type: site.rates[0].key, date: '', altDate: '', location: '', hours: site.rates[0].baseHours, images: site.rates[0].baseImages, usage: site.usage[1] ? site.usage[1].key : site.usage[0].key, travel: site.travel[0].key, budget: '', message: '', consent: false });
 
 export function renderInquire(root, hotDraft) {
   const S = state.site;
@@ -59,9 +38,12 @@ export function renderInquire(root, hotDraft) {
     if (first) { status.textContent = `Fix ${Object.keys(all).length} field${Object.keys(all).length > 1 ? 's' : ''} and send again.`; const el = $('#q-' + first); el && el.focus(); return; }
     const btn = $('#q-send'); btn.disabled = true; status.textContent = 'Sending…';
     const payload = { ...v, name: v.name.trim(), email: v.email.trim(), phone: v.phone.trim(), location: v.location.trim(), message: v.message.trim(), hours: +v.hours, images: +v.images };
-    delete payload.consent;
+    payload.consent = true; payload.website = ($('#q-website') || {}).value || '';
     const res = await submitInquiry(payload);
     btn.disabled = false; status.textContent = '';
+    if (!res.ok && res.reason === 'invalid' && res.field && $('#q-' + res.field)) {
+      errs[res.field] = res.error; fieldErr(res.field); status.textContent = res.error; $('#q-' + res.field).focus(); return;
+    }
     showResult(root, res, payload);
   } },
     h('div', { class: 'grid2' },
@@ -73,7 +55,8 @@ export function renderInquire(root, hotDraft) {
       F('usage', 'How will the images be used?', 'select', { options: S.usage.map(u => [u.key, u.label]) }), F('travel', 'Travel', 'select', { options: S.travel.map(t => [t.key, t.label]) }),
       F('budget', 'Budget', 'select', { opt: true, options: BUDGETS }),
       F('message', 'Tell me about the shoot', 'textarea', { wide: true, ph: 'Who or what is being photographed, the mood you want, any deadline' }),
-      F('consent', 'I am happy to be contacted about this enquiry by email.', 'checkbox')),
+      F('consent', 'I am happy to be contacted about this enquiry by email.', 'checkbox'),
+      h('div', { class: 'hp', 'aria-hidden': 'true' }, h('label', { for: 'q-website' }, 'Leave this empty'), h('input', { id: 'q-website', name: 'website', type: 'text', tabindex: '-1', autocomplete: 'off' }))),
     est, h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn', id: 'q-send' }, 'Send enquiry'), status));
   root.replaceChildren(h('div', { class: 'sec-h' }, h('h1', { class: 'h2' }, 'Inquire'), h('p', { class: 'k' }, 'Replies within two working days')),
     h('div', { class: 'two inq-wrap' }, form, h('aside', { class: 'inq-side' }, h('h3', {}, 'What happens next'), h('ol', { class: 'plain' }, h('li', {}, 'I read your enquiry and check the date.'), h('li', {}, 'You get a scope and fixed quote by email.'), h('li', {}, `A ${S.depositPct}% deposit holds the date.`), h('li', {}, 'I send a call sheet two days before the shoot.')), h('p', { class: 'note' }, 'Your details are visible to the photographer only.'), h('h4', {}, 'Elsewhere'), socialLinks(S, 'soc col'))));
@@ -85,10 +68,11 @@ function showResult(root, res, payload) {
   const summary = [`Name: ${payload.name}`, `Email: ${payload.email}`, payload.phone ? `Phone: ${payload.phone}` : null, `Shoot: ${(S.rates.find(r => r.key === payload.type) || {}).label}`, `Date: ${longDate(payload.date)}`, payload.altDate ? `Backup date: ${longDate(payload.altDate)}` : null, `Location: ${payload.location}`, `Hours: ${payload.hours}; images: ${payload.images}`, `Usage: ${(S.usage.find(u => u.key === payload.usage) || {}).label}`, `Travel: ${(S.travel.find(u => u.key === payload.travel) || {}).label}`, payload.budget ? `Budget: ${payload.budget}` : null, '', payload.message].filter(x => x !== null).join('\n');
   if (res.ok) {
     inquiryDraft.v = null;
-    root.replaceChildren(h('section', { class: 'done' }, h('p', { class: 'k' }, 'Enquiry sent'), h('h1', { class: 'h2' }, `Thank you, ${first}.`), h('p', {}, 'Your enquiry is with the photographer. Expect a reply within two working days.'), h('p', { class: 'k' }, 'Reference ' + res.entry.id), h('pre', { class: 'scope' }, summary), h('button', { type: 'button', class: 'btn-s', onclick: () => renderInquire(root) }, 'Send another')));
+    root.replaceChildren(h('section', { class: 'done' }, h('p', { class: 'k' }, 'Enquiry sent'), h('h1', { class: 'h2' }, `Thank you, ${first}.`), h('p', {}, 'Your enquiry is with the photographer. Expect a reply within two working days.'), h('p', { class: 'k' }, 'Reference ' + res.entry.id + ' · keep it for your records'), h('pre', { class: 'scope' }, summary), h('button', { type: 'button', class: 'btn-s', onclick: () => renderInquire(root) }, 'Send another')));
   } else {
-    root.replaceChildren(h('section', { class: 'done' }, h('p', { class: 'k' }, 'Not sent yet'), h('h1', { class: 'h2' }, 'This view cannot deliver the form directly.'),
-      h('p', {}, 'Sending needs a signed-in account with access to this page. Your answers are below. Copy them and email them to ' + S.email + '.'), h('pre', { class: 'scope' }, summary),
+    const why = res.reason === 'rate' ? res.error : res.reason === 'invalid' ? res.error : 'The form could not reach the server just now.';
+    root.replaceChildren(h('section', { class: 'done' }, h('p', { class: 'k' }, 'Not sent yet'), h('h1', { class: 'h2' }, 'Your enquiry did not go through.'),
+      h('p', {}, why + (S.email ? ' Your answers are below. Copy them and email them to ' + S.email + '.' : ' Your answers are below; copy them so nothing is lost.')), h('pre', { class: 'scope' }, summary),
       h('div', { class: 'cta' }, h('button', { type: 'button', class: 'btn', onclick: () => copyText(`To: ${S.email}\nSubject: Shoot enquiry from ${payload.name}\n\n${summary}`) }, 'Copy as email'), h('button', { type: 'button', class: 'btn-s', onclick: () => renderInquire(root, payload) }, 'Back to the form'))));
   }
   window.scrollTo({ top: 0 });

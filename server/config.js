@@ -17,6 +17,8 @@ const schema = z.object({
   SMTP_PORT: z.coerce.number().int().optional(),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
+  SMTP_SECURE: z.enum(['true', 'false']).optional(),
+  SMTP_FROM: z.string().max(200).optional(),
   NOTIFY_EMAIL: z.email().optional().or(z.literal(''))
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV === 'production' && (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32)) {
@@ -47,7 +49,7 @@ export function loadConfig(env = process.env) {
     uploadsDir: path.join(dataDir, 'uploads'),
     mediaDir: path.join(dataDir, 'media'),
     publicDir: path.join(ROOT, 'public'),
-    smtp: c.SMTP_HOST ? { host: c.SMTP_HOST, port: c.SMTP_PORT ?? 587, user: c.SMTP_USER, pass: c.SMTP_PASS } : null,
+    smtp: c.SMTP_HOST ? { host: c.SMTP_HOST, port: c.SMTP_PORT ?? 587, secure: c.SMTP_SECURE ? c.SMTP_SECURE === 'true' : (c.SMTP_PORT ?? 587) === 465, user: c.SMTP_USER, pass: c.SMTP_PASS, from: c.SMTP_FROM } : null,
     notifyEmail: c.NOTIFY_EMAIL || null
   };
 }

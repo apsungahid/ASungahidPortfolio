@@ -65,3 +65,11 @@ export function gear(row) {
   const data = json(row.data_json, {});
   return { ...(data && typeof data === 'object' && !Array.isArray(data) ? data : {}), id: row.id, kind: row.kind, name: row.name, brand: row.brand };
 }
+
+// Admin-only: an enquiry as the Studio uses it.
+export const inquiry = row => ({
+  id: row.id, reference: row.reference, status: row.status, name: row.name, email: row.email, phone: row.phone,
+  type: row.shoot_type, date: row.event_date, altDate: row.alt_date, location: row.location,
+  hours: row.hours, images: row.images, usage: row.usage, travel: row.travel, budget: row.budget, deliverables: row.deliverables,
+  message: row.message, adminNotes: row.admin_notes, createdAt: row.created_at, updatedAt: row.updated_at
+});
