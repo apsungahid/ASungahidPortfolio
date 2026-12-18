@@ -19,9 +19,8 @@ export function createApp({ config, db }) {
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
-        // TODO(phase 6): self-host fonts and drop the Google Fonts hosts below.
-        styleSrc: ["'self'", 'https://fonts.googleapis.com'],
-        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        styleSrc: ["'self'"],
+        fontSrc: ["'self'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
