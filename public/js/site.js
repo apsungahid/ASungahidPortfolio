@@ -1,22 +1,27 @@
 // Public site entry: loads the site details, paints header and footer, and routes by address.
-// Pages: /  (home slideshow), /gallery (albums), /gallery/<album> (one album), /about, /contact
-// (shown once saved in the admin). Anything else: not found.
+// Pages: /  (home slideshow), /gallery (albums), /gallery/<album> (one album), /stories, /stories/<story>,
+// /awards, /about, /contact. Stories, Awards, About and Contact appear in the menu once they have content.
+// Anything else: not found.
 import { h, $, api } from './util.js';
 import { renderHome } from './home.js';
 import { renderGallery, renderAlbum } from './gallery.js';
 import { renderAbout, renderContact } from './pages.js';
+import { renderStories, renderStory, renderAwards } from './stories.js';
 import { closeLightbox } from './lightbox.js';
 
 const ROUTES = [
   [/^\/$/, renderHome, 'home'],
   [/^\/gallery\/?$/, renderGallery, 'gallery'],
   [/^\/gallery\/([a-z0-9-]+)\/?$/, renderAlbum, 'gallery'],
+  [/^\/stories\/?$/, renderStories, 'stories'],
+  [/^\/stories\/([a-z0-9-]+)\/?$/, renderStory, 'stories'],
+  [/^\/awards\/?$/, renderAwards, 'awards'],
   [/^\/about\/?$/, renderAbout, 'about'],
   [/^\/contact\/?$/, renderContact, 'contact']
 ];
-const NAV = [['/', 'Home', 'home'], ['/gallery', 'Gallery', 'gallery'], ['/about', 'About', 'about'], ['/contact', 'Contact', 'contact']];
+const NAV = [['/', 'Home', 'home'], ['/gallery', 'Gallery', 'gallery'], ['/stories', 'Stories', 'stories'], ['/awards', 'Awards', 'awards'], ['/about', 'About', 'about'], ['/contact', 'Contact', 'contact']];
 const DEFAULT_SITE = { name: 'Apsungahid Stories', tagline: '', email: null, phone: null, location: null, social: {} };
-const ctx = { site: DEFAULT_SITE, pages: [], setTitle, leave: [] };
+const ctx = { site: DEFAULT_SITE, menu: { pages: [], stories: false, awards: false }, setTitle, leave: [] };
 let navId = 0;
 
 function setTitle(page) { document.title = page ? `${page} · ${ctx.site.name}` : ctx.site.name; }
@@ -24,8 +29,8 @@ function setTitle(page) { document.title = page ? `${page} · ${ctx.site.name}` 
 function paintChrome() {
   const s = ctx.site;
   $('#brand').textContent = s.name;
-  const saved = new Set(ctx.pages.map(p => p.slug)); // About and Contact appear once saved in the admin
-  $('#nav').replaceChildren(...NAV.filter(([, , k]) => k === 'home' || k === 'gallery' || saved.has(k)).map(([href, label, k]) => h('a', { href, 'data-sec': k }, label)));
+const m = ctx.menu, show = k => k === 'home' || k === 'gallery' || (k === 'stories' && m.stories) || (k === 'awards' && m.awards) || m.pages.includes(k);
+  $('#nav').replaceChildren(...NAV.filter(([, , k]) => show(k)).map(([href, label, k]) => h('a', { href, 'data-sec': k }, label)));
   const links = [['Instagram', s.social.instagram], ['Facebook', s.social.facebook]].filter(([, u]) => u);
   $('#foot').replaceChildren(
     h('p', {}, `© ${new Date().getFullYear()} ${s.name}. All photographs are copyrighted.`),
@@ -88,9 +93,9 @@ $('#menu-btn').addEventListener('click', () => setMenu(!document.body.classList.
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('menu-open')) { setMenu(false); $('#menu-btn').focus(); } });
 
 async function boot() {
-  const [s, pages] = await Promise.all([api('/api/site').catch(() => null), api('/api/pages').catch(() => [])]);
+  const [s, menu] = await Promise.all([api('/api/site').catch(() => null), api('/api/menu').catch(() => null)]);
   if (s) ctx.site = { ...DEFAULT_SITE, ...s, social: s.social || {} };
-  ctx.pages = pages;
+  if (menu) ctx.menu = menu;
   paintChrome();
   route();
 }

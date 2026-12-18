@@ -4,6 +4,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { publicRoutes } from './routes/public.js';
 import { adminRoutes } from './routes/admin.js';
+import { publicContentRoutes, adminContentRoutes } from './content.js';
 import { sessionMiddleware, authRoutes, requireAdmin, csrf } from './auth.js';
 
 export function createApp({ config, db }) {
@@ -41,9 +42,11 @@ export function createApp({ config, db }) {
   });
 
   app.use('/api', publicRoutes(db));
+  app.use('/api', publicContentRoutes(db));
 
   app.use('/api/admin', sessionMiddleware(config, db), authRoutes(db));
   app.use('/api/admin', requireAdmin, csrf, adminRoutes(db, config));
+  app.use('/api/admin', requireAdmin, csrf, adminContentRoutes(db));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
@@ -54,7 +57,7 @@ export function createApp({ config, db }) {
 
   // Page addresses. The public pages share index.html (the script reads the path); the admin has its own page.
   const page = file => (req, res) => res.sendFile(path.join(config.publicDir, file), { headers: { 'Cache-Control': 'no-cache' } });
-  app.get(['/gallery', '/gallery/:slug', '/about', '/contact'], page('index.html'));
+  app.get(['/gallery', '/gallery/:slug', '/stories', '/stories/:slug', '/awards', '/about', '/contact'], page('index.html'));
   app.get('/admin', page('admin.html'));
   // Any other page address: the site's own "not found" page, with a real 404 status.
   app.use((req, res, next) => {

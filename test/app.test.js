@@ -31,7 +31,7 @@ test('malformed JSON bodies get a JSON 400, not a stack trace', async () => {
 
 test('serves the site pages at their addresses, the admin page, and a 404 page for unknown addresses', async () => {
   const { app } = makeApp();
-  for (const p of ['/', '/gallery', '/gallery/gentle-giants', '/about', '/contact']) {
+  for (const p of ['/', '/gallery', '/gallery/gentle-giants', '/stories', '/stories/a-story', '/awards', '/about', '/contact']) {
     const res = await request(app).get(p).expect(200).expect('Content-Type', /html/);
     assert.match(res.text, /<script type="module" src="\/js\/site.js">/, p);
   }

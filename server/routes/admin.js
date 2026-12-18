@@ -301,7 +301,7 @@ export function adminRoutes(db, config) {
       exportedAt: new Date().toISOString(),
       schemaVersion: db.prepare('SELECT MAX(version) FROM schema_migrations').pluck().get(),
       site: db.prepare('SELECT * FROM site WHERE id = 1').get() ?? null,
-      categories: all('categories'), albums: all('albums'), photos: all('photos'), photo_categories: all('photo_categories'), pages: all('pages')
+      categories: all('categories'), albums: all('albums'), photos: all('photos'), photo_categories: all('photo_categories'), pages: all('pages'), stories: all('stories'), awards: all('awards')
     };
     res.set('Content-Disposition', `attachment; filename="portfolio-export-${body.exportedAt.slice(0, 10)}.json"`);
     res.json(body);

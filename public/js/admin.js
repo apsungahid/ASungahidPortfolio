@@ -1,9 +1,10 @@
-// Admin: sign in, then manage the home slideshow, albums, photos, categories, the About and Contact pages, and site details.
+// Admin: sign in, then manage the home slideshow, albums, photos, categories, stories, awards & features,
+// the About and Contact pages, and site details.
 // Every change is saved at once through /api/admin (the server checks everything again).
 import { h, $, api, photoImg, plural } from './util.js';
 
-const S = { csrf: '', email: '', site: null, albums: [], categories: [], photos: [], pages: [], tab: 'home', albumFilter: '' };
-const TABS = [['home', 'Home slideshow'], ['albums', 'Albums'], ['photos', 'Photos'], ['categories', 'Categories'], ['pages', 'About & Contact'], ['site', 'Site details']];
+const S = { csrf: '', email: '', site: null, albums: [], categories: [], photos: [], pages: [], stories: [], awards: [], tab: 'home', albumFilter: '', editStory: null };
+const TABS = [['home', 'Home slideshow'], ['albums', 'Albums'], ['photos', 'Photos'], ['categories', 'Categories'], ['stories', 'Stories'], ['awards', 'Awards & features'], ['pages', 'About & Contact'], ['site', 'Site details']];
 const app = () => $('#app');
 
 // ---------- helpers ----------
@@ -20,8 +21,8 @@ async function act(fn, okMsg) {
   catch (e) { if (e.status === 401) { toast('Your session ended. Please sign in again.', true); return showLogin(); } toast(e.message, true); }
 }
 async function loadAll() {
-  const [site, albums, categories, photos, pages] = await Promise.all([call('/site'), call('/albums'), call('/categories'), call('/photos'), call('/pages')]);
-  Object.assign(S, { site, albums, categories, photos, pages });
+  const [site, albums, categories, photos, pages, stories, awards] = await Promise.all([call('/site'), call('/albums'), call('/categories'), call('/photos'), call('/pages'), call('/stories'), call('/awards')]);
+  Object.assign(S, { site, albums, categories, photos, pages, stories, awards });
 }
 const thumb = (p, size = '160px') => (p ? photoImg(p, { sizes: size, alt: '' }) : h('span', { class: 'ph' }));
 const albumName = id => (S.albums.find(a => a.id === id) || {}).title || 'No album';
@@ -79,8 +80,8 @@ async function signOut() {
 function render() {
   $('#who').replaceChildren(S.email, ' · ', btn('Sign out', signOut, 'link'));
   const tabs = h('nav', { class: 'a-tabs', 'aria-label': 'Admin sections' }, TABS.map(([k, l]) =>
-    btn(l, () => { S.tab = k; render(); }, 'tab', { 'aria-current': S.tab === k ? 'page' : null })));
-  const panel = { home: panelHome, albums: panelAlbums, photos: panelPhotos, categories: panelCategories, pages: panelPages, site: panelSite }[S.tab]();
+    btn(l, () => { if (leaveStory()) { S.tab = k; render(); } }, 'tab', { 'aria-current': S.tab === k ? 'page' : null })));
+  const panel = { home: panelHome, albums: panelAlbums, photos: panelPhotos, categories: panelCategories, stories: panelStories, awards: panelAwards, pages: panelPages, site: panelSite }[S.tab]();
   app().replaceChildren(tabs, panel);
 }
 
@@ -304,6 +305,154 @@ function panelPages() {
     h('h1', {}, 'About & Contact'),
     h('p', { class: 'muted' }, 'Each page appears in the site menu once you save it.'),
     pageEditor(get('about')), pageEditor(get('contact')));
+}
+
+// ---------- several photos at once ----------
+// Resolves with the chosen photos in the order they were picked (or [] when cancelled). New uploads are added
+// to Photos without an album and come first.
+function pickPhotos(title = 'Add photos') {
+  return new Promise(resolve => {
+    let done = false; const chosen = [];
+    const finish = v => { if (done) return; done = true; d.close(); resolve(v); };
+    const status = h('p', { class: 'muted', role: 'status' });
+    const addBtn = btn('Add 0 photos', () => finish(chosen.map(x => S.photos.find(p => p.id === x)).filter(Boolean)), 'b primary', { disabled: true });
+    const sync = () => { addBtn.textContent = `Add ${plural(chosen.length, 'photo')}`; addBtn.disabled = !chosen.length;
+      grid.querySelectorAll('[data-id]').forEach(b => { const i = chosen.indexOf(Number(b.dataset.id)); b.setAttribute('aria-pressed', String(i >= 0)); b.querySelector('.n').textContent = i >= 0 ? i + 1 : ''; }); };
+    const tile = p => h('button', { type: 'button', class: 'pick-i sel', 'data-id': p.id, 'aria-pressed': 'false', 'aria-label': 'Select ' + p.title,
+      onclick: () => { const i = chosen.indexOf(p.id); if (i >= 0) chosen.splice(i, 1); else chosen.push(p.id); sync(); } }, thumb(p), h('span', {}, p.title), h('b', { class: 'n' }));
+    const grid = h('div', { class: 'pick' }, S.photos.map(tile));
+    const up = input('files', '', { type: 'file', multiple: true, accept: 'image/jpeg,image/png,image/webp,image/avif' });
+    up.addEventListener('change', async () => {
+      const files = [...up.files]; let k = 0;
+      for (const file of files) {
+        status.textContent = `Uploading ${++k} of ${files.length}…`;
+        const body = new FormData(); body.append('files', file);
+        try { const r = await call('/photos', { method: 'POST', body }); const p = r.photos[0]; S.photos.push(p); grid.prepend(tile(p)); chosen.push(p.id); sync(); }
+        catch (x) { toast(`${file.name}: ${x.message}`, true); if (x.status === 401) { finish([]); return showLogin(); } }
+      }
+      status.textContent = ''; up.value = '';
+    });
+    const d = h('dialog', { class: 'dlg wide' }, h('div', { class: 'dlg-form' },
+      h('h2', {}, title),
+      field('Upload new photos', up, 'Added to Photos without an album, so they do not show in the gallery.'), status,
+      h('h3', {}, 'Or pick from your photos (click in the order you want)'), grid,
+      h('div', { class: 'row end' }, btn('Cancel', () => finish([]), 'b ghost'), addBtn)));
+    d.addEventListener('close', () => { d.remove(); if (!done) { done = true; resolve([]); } });
+    document.body.append(d); d.showModal();
+  });
+}
+
+// ---------- stories ----------
+let storyDirty = false;
+function leaveStory() {
+  if (S.editStory && storyDirty && !confirm('Leave this story without saving your changes?')) return false;
+  S.editStory = null; storyDirty = false; return true;
+}
+function panelStories() {
+  if (S.editStory) { const st = S.stories.find(x => x.id === S.editStory); if (st) return storyEditor(st); S.editStory = null; }
+  return h('section', {},
+    h('div', { class: 'row between' }, h('h1', {}, 'Stories'),
+      btn('New story', () => dialog('New story', [field('Title', input('title', '', { required: true, maxlength: 120 })), field('Date', input('date', '', { type: 'date' }), 'Optional. Stories are listed newest first.')],
+        async fd => { const st = await call('/stories', { method: 'POST', body: { title: fd.get('title'), date: fd.get('date') || null } }); await loadAll(); S.editStory = st.id; storyDirty = false; render(); }, { saveLabel: 'Create' }), 'b primary')),
+    h('p', { class: 'muted' }, 'A story is a photo essay: text and photos in the order you choose. Drafts are only visible here.'),
+    S.stories.length ? h('ol', { class: 'list' }, S.stories.map(st => h('li', { class: 'item' }, h('span', { class: 'th' }, thumb(st.cover)),
+      h('div', { class: 'grow' }, h('b', {}, st.title), h('small', {}, [st.date, plural(st.photoCount, 'photo')].filter(Boolean).join(' · '))),
+      h('span', { class: 'badge' + (st.published ? ' on' : '') }, st.published ? 'Published' : 'Draft'),
+      st.published ? h('a', { class: 'b ghost', href: '/stories/' + st.slug, target: '_blank', rel: 'noopener' }, 'View ↗') : null,
+      btn('Edit', () => { S.editStory = st.id; storyDirty = false; render(); }, 'b'),
+      btn('Delete', () => { if (confirm(`Delete the story "${st.title}"? Its photos stay in Photos.`)) act(() => call('/stories/' + st.id, { method: 'DELETE' }), 'Story deleted'); }, 'b danger'))))
+      : h('p', { class: 'muted' }, 'No stories yet.'));
+}
+
+function storyEditor(story) {
+  const st = { title: story.title, intro: story.intro || '', date: story.date || '', published: story.published, cover: story.coverPhotoId ? story.cover : null,
+    blocks: story.blocks.map(b => ({ ...b })) };
+  const dirty = () => { storyDirty = true; };
+  const blocksEl = h('div', { class: 'blocks' });
+  const coverEl = h('div', { class: 'pg-photo' });
+  const paintCover = () => coverEl.replaceChildren(st.cover ? thumb(st.cover, '320px') : h('span', { class: 'muted' }, 'First photo of the story'));
+  function paintBlocks() {
+    blocksEl.replaceChildren(...st.blocks.map((b, i) => {
+      const tools = h('div', { class: 'blk-tools' },
+        btn('↑', () => { st.blocks = move(st.blocks, i, -1); dirty(); paintBlocks(); }, 'b icon', { 'aria-label': 'Move block up', disabled: i === 0 }),
+        btn('↓', () => { st.blocks = move(st.blocks, i, 1); dirty(); paintBlocks(); }, 'b icon', { 'aria-label': 'Move block down', disabled: i === st.blocks.length - 1 }),
+        btn('Remove', () => { st.blocks.splice(i, 1); dirty(); paintBlocks(); }, 'b ghost'));
+      if (b.type === 'text') {
+        const ta = h('textarea', { rows: 5, maxlength: 10000, 'aria-label': 'Text block ' + (i + 1) }, b.text || '');
+        ta.addEventListener('input', () => { b.text = ta.value; dirty(); });
+        return h('div', { class: 'blk' }, h('div', { class: 'row between' }, h('span', { class: 'blk-k' }, 'Text'), tools), ta, h('small', {}, 'Leave an empty line between paragraphs.'));
+      }
+      const cap = input('', b.caption || '', { maxlength: 500, placeholder: b.photo.caption || 'Caption (optional)', 'aria-label': 'Caption for ' + b.photo.title });
+      cap.addEventListener('input', () => { b.caption = cap.value; dirty(); });
+      return h('div', { class: 'blk photo' }, h('div', { class: 'row between' }, h('span', { class: 'blk-k' }, 'Photo · ' + b.photo.title), tools),
+        h('div', { class: 'blk-ph' }, thumb(b.photo, '400px')), cap);
+    }), st.blocks.length ? null : h('p', { class: 'muted' }, 'Empty so far. Add text and photos below.'));
+  }
+  paintCover(); paintBlocks();
+
+  const titleIn = input('title', st.title, { required: true, maxlength: 120 }); titleIn.addEventListener('input', () => { st.title = titleIn.value; dirty(); });
+  const dateIn = input('date', st.date, { type: 'date' }); dateIn.addEventListener('input', () => { st.date = dateIn.value; dirty(); });
+  const introIn = h('textarea', { name: 'intro', rows: 2, maxlength: 600 }, st.intro); introIn.addEventListener('input', () => { st.intro = introIn.value; dirty(); });
+  const pubIn = h('input', { type: 'checkbox', checked: st.published }); pubIn.addEventListener('change', () => { st.published = pubIn.checked; dirty(); });
+  const save = async () => {
+    const empty = st.blocks.findIndex(b => b.type === 'text' && !String(b.text || '').trim());
+    if (empty >= 0) { toast(`Text block ${empty + 1} is empty. Write something or remove it.`, true); return; }
+    await act(async () => {
+      await call('/stories/' + story.id, { method: 'PATCH', body: { title: st.title, intro: st.intro, date: st.date || null, published: st.published, coverPhotoId: st.cover ? st.cover.id : null,
+        blocks: st.blocks.map(b => (b.type === 'text' ? { type: 'text', text: b.text } : { type: 'photo', photoId: b.photo.id, caption: b.caption || null })) } });
+      storyDirty = false;
+    }, st.published ? 'Story saved and published' : 'Draft saved');
+  };
+  return h('section', { class: 'story-ed' },
+    h('div', { class: 'row between' }, btn('← All stories', () => { if (leaveStory()) render(); }, 'b ghost'),
+      h('div', { class: 'row' }, story.published ? h('a', { class: 'b ghost', href: '/stories/' + story.slug, target: '_blank', rel: 'noopener' }, 'View ↗') : null, btn('Save', save, 'b primary'))),
+    h('div', { class: 'pg' },
+      field('Title', titleIn),
+      h('div', { class: 'two' }, field('Intro', introIn, 'Shown under the title and on the Stories page.'), field('Date', dateIn)),
+      h('div', { class: 'f' }, h('span', {}, 'Cover photo'), coverEl, h('div', { class: 'row' },
+        btn('Choose cover', async () => { const p = await pickPhoto('Cover for this story'); if (p) { st.cover = p; dirty(); paintCover(); } }),
+        btn('Use first photo', () => { st.cover = null; dirty(); paintCover(); }, 'b ghost'))),
+      h('label', { class: 'check' }, pubIn, 'Published (visible on the site)')),
+    h('h2', {}, 'Story'),
+    blocksEl,
+    h('div', { class: 'row add-blk' },
+      btn('+ Text', () => { st.blocks.push({ type: 'text', text: '' }); dirty(); paintBlocks(); blocksEl.querySelector('.blk:last-of-type textarea')?.focus(); }),
+      btn('+ Photos', async () => { const ps = await pickPhotos('Add photos to the story'); if (ps.length) { for (const p of ps) st.blocks.push({ type: 'photo', photo: p, caption: '' }); dirty(); paintBlocks(); } }),
+      btn('Save', save, 'b primary')));
+}
+
+// ---------- awards & features ----------
+const KINDS = [['award', 'Award'], ['exhibition', 'Exhibition'], ['publication', 'Publication'], ['feature', 'Feature']];
+function awardForm(a = {}) {
+  let photo = a.photo || null;
+  const prev = h('div', { class: 'pg-photo small' });
+  const paint = () => prev.replaceChildren(photo ? thumb(photo, '200px') : h('span', { class: 'muted' }, 'No photo'));
+  paint();
+  const hidden = input('photoId', photo ? photo.id : '', { type: 'hidden' });
+  return [
+    h('div', { class: 'two' }, field('Title', input('title', a.title, { required: true, maxlength: 200 }), 'e.g. "Winner, Nature category"'),
+      field('Year', input('year', a.year, { type: 'number', min: 1900, max: 2200 }))),
+    field('Type', h('select', { name: 'kind' }, KINDS.map(([v, l]) => h('option', { value: v, selected: (a.kind || 'award') === v }, l)))),
+    field('Organisation or publication', input('organisation', a.organisation, { maxlength: 200 }), 'e.g. "Sony World Photography Awards" or "National Geographic"'),
+    field('Note', h('textarea', { name: 'note', rows: 2, maxlength: 600 }, a.note || ''), 'Optional. A sentence about it.'),
+    field('Link', input('url', a.url, { type: 'url', placeholder: 'https://…' }), 'Optional. Must start with https://'),
+    h('div', { class: 'f' }, h('span', {}, 'Photo'), prev, hidden, h('div', { class: 'row' },
+      btn('Choose photo', async () => { const p = await pickPhoto('Photo for this entry'); if (p) { photo = p; hidden.value = p.id; paint(); } }),
+      btn('No photo', () => { photo = null; hidden.value = ''; paint(); }, 'b ghost')))
+  ];
+}
+const awardBody = fd => ({ title: fd.get('title'), year: fd.get('year') || null, kind: fd.get('kind'), organisation: fd.get('organisation'), note: fd.get('note'), url: fd.get('url'), photoId: fd.get('photoId') || null });
+function panelAwards() {
+  const label = k => (KINDS.find(x => x[0] === k) || [, k])[1];
+  return h('section', {},
+    h('div', { class: 'row between' }, h('h1', {}, 'Awards & features'),
+      btn('Add entry', () => dialog('New entry', awardForm(), async fd => { await call('/awards', { method: 'POST', body: awardBody(fd) }); await saved('Entry added')(); }), 'b primary')),
+    h('p', { class: 'muted' }, 'Competitions, exhibitions, publications and features. Listed newest year first. The page appears in the menu once there is an entry.'),
+    S.awards.length ? h('ol', { class: 'list' }, S.awards.map(a => h('li', { class: 'item' }, a.photo ? h('span', { class: 'th' }, thumb(a.photo)) : null,
+      h('div', { class: 'grow' }, h('b', {}, a.title), h('small', {}, [a.year, label(a.kind), a.organisation].filter(Boolean).join(' · '))),
+      btn('Edit', () => dialog('Edit entry', awardForm(a), async fd => { await call('/awards/' + a.id, { method: 'PATCH', body: awardBody(fd) }); await saved('Entry saved')(); }), 'b'),
+      btn('Delete', () => { if (confirm(`Delete "${a.title}"?`)) act(() => call('/awards/' + a.id, { method: 'DELETE' }), 'Entry deleted'); }, 'b danger'))))
+      : h('p', { class: 'muted' }, 'Nothing listed yet.'));
 }
 
 // ---------- site details ----------
