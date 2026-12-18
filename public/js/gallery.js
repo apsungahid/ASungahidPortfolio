@@ -4,6 +4,7 @@ import { h, $, ratioLabel, lsGet, lsSet, pad2, clamp } from './util.js';
 import { state, photoSrc, getSeries, categories, photoCats } from './store.js';
 import { drawArt } from './art.js';
 import { hasCtx, toggleCtx, onAssistant } from './assistant-state.js';
+import { FEATURES } from './features.js';
 
 export const gstate = { cat: 'All', tag: '', series: '', layout: lsGet('pf.layout2', 'carousel'), exif: lsGet('pf.exif', false) };
 let navigate = () => {};
@@ -20,6 +21,7 @@ export function media(p, long = 640, alt) {
 export const exifText = p => { const e = p.exif || {}; return [e.camera, e.lens, e.focal && e.focal + ' mm', e.aperture && 'f/' + e.aperture, e.shutter && e.shutter + ' s', e.iso && 'ISO ' + e.iso, e.wb].filter(Boolean).join(' · '); };
 
 function attachBtn(p) {
+  if (!FEATURES.assistant) return null;
   const b = h('button', { type: 'button', class: 'attach', 'aria-pressed': String(hasCtx(p.id)), title: 'Attach to the assistant as reference', 'aria-label': 'Attach ' + p.title + ' to the assistant', onclick: e => { e.stopPropagation(); toggleCtx(p.id); } }, hasCtx(p.id) ? '✓' : '+');
   b.dataset.pid = p.id; return b;
 }
@@ -43,7 +45,7 @@ export function renderWork(root) {
   const frag = [];
   if (hero) {
     frag.push(h('section', { class: 'hero' }, h('div', { class: 'hero-text' }, h('p', { class: 'k' }, state.site.location), h('h1', {}, state.site.name), h('p', { class: 'lede' }, state.site.tagline),
-      h('div', { class: 'cta' }, h('a', { class: 'btn', href: '#galleries' }, 'See the galleries'), h('a', { class: 'btn-s', href: '#inquire' }, 'Book a shoot'))),
+      h('div', { class: 'cta' }, h('a', { class: 'btn', href: '#galleries' }, 'See the galleries'), FEATURES.inquire ? h('a', { class: 'btn-s', href: '#inquire' }, 'Book a shoot') : null)),
       h('figure', { class: 'hero-fig' }, h('button', { type: 'button', class: 'tile-open', 'aria-label': 'Open ' + hero.title, onclick: () => openLightbox(photos, photos.indexOf(hero)) }, media(hero, 1400)),
         h('figcaption', {}, h('span', { class: 'fn' }, '▸ 01L'), h('span', {}, hero.title + ', ' + (hero.location || '') + ', ' + hero.year), h('span', { class: 'ex' }, exifText(hero))))));
   }
@@ -167,7 +169,7 @@ export function openLightbox(list, idx) {
     lb = h('div', { id: 'lb', class: 'lb', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Photo viewer' },
       h('div', { class: 'lb-top' }, h('span', { class: 'fn', id: 'lb-count' }), h('div', { class: 'lb-tools' },
         h('button', { type: 'button', id: 'lb-exif', class: 'btn-s', onclick: () => { lbExif = !lbExif; lsSet('pf.lbexif', lbExif); lbPaint(); } }, 'EXIF'),
-        h('button', { type: 'button', id: 'lb-attach', class: 'btn-s', onclick: e => { toggleCtx(e.currentTarget.dataset.pid); } }, 'Attach to assistant'),
+        FEATURES.assistant ? h('button', { type: 'button', id: 'lb-attach', class: 'btn-s', onclick: e => { toggleCtx(e.currentTarget.dataset.pid); } }, 'Attach to assistant') : null,
         h('button', { type: 'button', class: 'btn-s', id: 'lb-close', onclick: closeLightbox, 'aria-label': 'Close viewer' }, 'Close'))),
       h('div', { class: 'lb-stage', id: 'lb-stage' }),
       h('button', { type: 'button', class: 'lb-nav prev', 'aria-label': 'Previous photo', onclick: () => lbGo(-1) }, '‹'), h('button', { type: 'button', class: 'lb-nav next', 'aria-label': 'Next photo', onclick: () => lbGo(1) }, '›'),
@@ -190,7 +192,8 @@ function lbPaint() {
   const m = media(p, 1600); m.classList.add('lb-media');
   $('#lb-stage').replaceChildren(m);
   $('#lb-count').textContent = `▸ ${pad2(lbIdx + 1)} / ${pad2(lbList.length)}`;
-  const at = $('#lb-attach'); at.dataset.pid = p.id; const on = hasCtx(p.id); at.setAttribute('aria-pressed', String(on)); at.textContent = on ? 'Attached to assistant' : 'Attach to assistant';
+  const at = $('#lb-attach');
+  if (at) { at.dataset.pid = p.id; const on = hasCtx(p.id); at.setAttribute('aria-pressed', String(on)); at.textContent = on ? 'Attached to assistant' : 'Attach to assistant'; }
   const ex = $('#lb-exif'); ex.setAttribute('aria-pressed', String(lbExif));
   const s = getSeries(p.series), e = p.exif || {};
   $('#lb-cap').replaceChildren(h('div', {}, h('h2', {}, p.title), h('p', { class: 'k' }, [photoCats(p).join(' / '), s && s.title, p.location, p.year].filter(Boolean).join(' · '), ' · ', ratioLabel(p.aspectRatio || 1.5), p.lockCrop ? ' · crop locked' : '')),

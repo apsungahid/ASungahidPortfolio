@@ -6,8 +6,9 @@ import { media } from './gallery.js';
 import { quoteFromInquiry, openPlan } from './assistant-ui.js';
 import { draftQuote } from './engine.js';
 import { BUDGETS } from './inquiry-rules.js';
+import { FEATURES } from './features.js';
 
-let tab = 'enq', filter = 'all', modals = 0;
+let tab = FEATURES.inquire ? 'enq' : 'photos', filter = 'all', modals = 0;
 export const studioBusy = () => modals > 0;
 
 const get = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
@@ -166,11 +167,11 @@ function panelSite() {
     btn('Edit', () => openForm({ title: 'Edit ' + r.label, fields, value: r, onSave: v => saveAs(n => { n[key][i] = v; })() }))))));
   return h('div', {},
     state.usingSample.site ? h('div', { class: 'banner' }, h('p', {}, h('b', {}, 'These are sample details. '), 'Saving any change stores your own copy.')) : null,
-    h('section', {}, h('h4', {}, 'Studio'), h('p', {}, [S.name, S.email, S.location].filter(Boolean).join('. ') + '.'), btn('Edit studio details', () => openForm({ title: 'Studio details', value: S, fields: [T('Name', 'name', 'text', { req: true }), T('Tagline', 'tagline', 'text', { wide: true }), T('Email', 'email', 'text', { req: true }), T('Location line', 'location'), T('Facebook page URL', 'social.facebook', 'text', { wide: true }), T('Facebook share link', 'social.facebookShare', 'text', { wide: true }), T('Instagram URL', 'social.instagram', 'text', { wide: true }), T('Currency code, e.g. PHP or USD', 'currencyCode', 'text', { req: true }), T('Deposit %', 'depositPct', 'number'), T('Short-notice surcharge %', 'rushPct', 'number'), T('Delivery, working days', 'turnaroundDays', 'number')], onSave: v => saveSite(v) }))),
+    h('section', {}, h('h4', {}, 'Studio'), h('p', {}, [S.name, S.email, S.location].filter(Boolean).join('. ') + '.'), btn('Edit studio details', () => openForm({ title: 'Studio details', value: S, fields: [T('Name', 'name', 'text', { req: true }), T('Tagline', 'tagline', 'text', { wide: true }), T('Email', 'email', 'text', { req: true }), T('Location line', 'location'), T('Facebook page URL', 'social.facebook', 'text', { wide: true }), T('Facebook share link', 'social.facebookShare', 'text', { wide: true }), T('Instagram URL', 'social.instagram', 'text', { wide: true }), ...(FEATURES.gearRates ? [T('Currency code, e.g. PHP or USD', 'currencyCode', 'text', { req: true }), T('Deposit %', 'depositPct', 'number'), T('Short-notice surcharge %', 'rushPct', 'number'), T('Delivery, working days', 'turnaroundDays', 'number')] : [])], onSave: v => saveSite(v) }))),
     h('section', {}, h('h4', {}, 'Categories'), h('p', { class: 'note' }, 'Photos can be in several categories. Categories with no photos are hidden from the public gallery.'), h('div', { class: 'tags' }, allCategories().map(c => h('span', { class: 'ref' }, c, h('button', { type: 'button', 'aria-label': 'Remove category ' + c, onclick: act(async () => { if (state.photos.some(p => photoCats(p).includes(c))) { toast('Move the photos out of ' + c + ' first.'); return; } await removeCategory(c); toast('Removed ' + c); }) }, '×')))), btn('Add category', () => openForm({ title: 'New category', value: {}, fields: [T('Name', 'name', 'text', { req: true })], onSave: v => addCategory(v.name) }))),
-    list('Rates', S.rates, [T('Label', 'label', 'text', { req: true }), T('Base price', 'base', 'number'), T('Hours included', 'baseHours', 'number'), T('Images included', 'baseImages', 'number'), T('Extra hour', 'hour', 'number'), T('Extra image', 'image', 'number'), T('Note', 'note', 'textarea', { wide: true })], 'rates'),
+    ...(FEATURES.gearRates ? [list('Rates', S.rates, [T('Label', 'label', 'text', { req: true }), T('Base price', 'base', 'number'), T('Hours included', 'baseHours', 'number'), T('Images included', 'baseImages', 'number'), T('Extra hour', 'hour', 'number'), T('Extra image', 'image', 'number'), T('Note', 'note', 'textarea', { wide: true })], 'rates'),
     list('Licensing', S.usage, [T('Label', 'label', 'text', { req: true }), T('Multiplier', 'mult', 'number')], 'usage'),
-    list('Travel', S.travel, [T('Label', 'label', 'text', { req: true }), T('Fee', 'fee', 'number')], 'travel'));
+    list('Travel', S.travel, [T('Label', 'label', 'text', { req: true }), T('Fee', 'fee', 'number')], 'travel')] : []));
 }
 
 async function downloadBackup() {
@@ -196,7 +197,7 @@ function renderLogin(root) {
     catch (x) { err.textContent = (x && x.message) || 'Could not sign in.'; submit.disabled = false; submit.textContent = 'Sign in'; pw.value = ''; pw.focus(); }
   } }, h('div', { class: 'f' }, h('label', { for: 'li-email' }, 'Email'), email), h('div', { class: 'f' }, h('label', { for: 'li-pw' }, 'Password'), pw), err, h('div', { class: 'cta' }, submit, h('a', { class: 'btn-s', href: '#work' }, 'Back to the portfolio')));
   root.replaceChildren(h('section', { class: 'locked' }, h('p', { class: 'k' }, 'Studio'), h('h1', { class: 'h2' }, 'Sign in'),
-    h('p', {}, 'This area is for the photographer: enquiries, photos, kit and rates.'), form));
+    h('p', {}, FEATURES.inquire || FEATURES.gearRates ? 'This area is for the photographer: enquiries, photos, kit and rates.' : 'This area is for the photographer: photos, categories and site details.'), form));
 }
 
 let hostRoot = null;
@@ -204,7 +205,8 @@ function rerender() { if (hostRoot) renderStudio(hostRoot); }
 export function renderStudio(root) {
   hostRoot = root;
   if (state.role !== 'admin') return renderLogin(root);
-  const tabs = [['enq', `Enquiries${state.inquiries.filter(q => q.status === 'new').length ? ' (' + state.inquiries.filter(q => q.status === 'new').length + ')' : ''}`], ['photos', 'Photos'], ['gear', 'Kit'], ['site', 'Site and rates'], ['data', 'Data']];
+  const tabs = [['enq', `Enquiries${state.inquiries.filter(q => q.status === 'new').length ? ' (' + state.inquiries.filter(q => q.status === 'new').length + ')' : ''}`], ['photos', 'Photos'], ['gear', 'Kit'], ['site', FEATURES.gearRates ? 'Site and rates' : 'Site'], ['data', 'Data']]
+    .filter(([k]) => (k !== 'enq' || FEATURES.inquire) && (k !== 'gear' || FEATURES.gearRates));
   const panel = { enq: panelEnq, photos: panelPhotos, gear: panelGear, site: panelSite, data: panelData }[tab]();
   root.replaceChildren(h('div', { class: 'sec-h' }, h('h1', { class: 'h2' }, 'Studio'), h('p', { class: 'k' }, state.dbReady ? `Signed in as ${state.adminEmail}` : 'Database unavailable: changes cannot be saved', ' ', btn('Sign out', act(async () => { await logout(); toast('Signed out'); }), 'link'))),
     h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, l]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; rerender(); } }, l))), panel);

@@ -37,6 +37,7 @@ Keep dependencies few. Ask before adding any that is not listed above.
 - Type: Instrument Serif (display), Hanken Grotesk (body), DM Mono (labels). Self-host the fonts in production instead of using the Google Fonts CDN.
 - **Never crop protected frames.** A photo with `lock_crop = 1` is shown with `object-fit: contain` everywhere: panels, grid, lightbox. Preserve every photo's aspect ratio.
 - Top nav is exactly: Work, Galleries, Assistant (opens the side drawer), Gear & Rates, Inquire. A "Studio" link for the admin sits apart from these.
+  - **For now (owner's decision, 18 Dec 2026):** the site is only a showcase of the photographs. Assistant, Gear & Rates and Inquire are switched off in `public/js/features.js`, so the nav is Work, Galleries and Studio. Their files, API routes and tables are kept; set a flag to `true` to bring one back. Current focus: the galleries.
 - Accessible: visible focus, keyboard-operable carousel and lightbox, `prefers-reduced-motion` respected, real alt text on every photo.
 
 ## 4. Data model (SQLite)
@@ -358,6 +359,7 @@ npm test               # node --test
   - "Ask Claude" is replaced by "Copy as prompt" (instruction + output as plain text). No AI calls or keys in the browser. `util.cap` and the `window.claude` hot-reload code in `main.js` are removed.
   - `test/engine.test.js` written from scratch (quote math, gear checks, planner, captions); the prototype had no engine tests.
 - Notes found while porting: `assistant-ui.js` sets `innerHTML` for the engine's SVG diagram (engine output, not user data; review when touching it). On a 390px phone the top nav overflows and "Inquire" is off-screen; fix in Phase 6. `index.html` `<title>` still says "Photographer portfolio and assistant", and the brand link reads "Ines Calloway" until the script runs.
+- **Showcase only (after Phase 5):** `public/js/features.js` holds `assistant`, `inquire` and `gearRates` flags, all `false`. When off: the nav links, the Assistant drawer and button, "Book a shoot" on Work, the attach-to-assistant buttons on tiles and in the lightbox, and Studio's Enquiries and Kit tabs and rate settings are not shown; `#inquire` and `#gear-rates` fall back to Work, and the footer email becomes a `mailto:` link. The server is unchanged: `POST /api/inquiries` and the admin routes still work, so the tests still cover them.
 
 ## 15. Open questions for the owner
 
