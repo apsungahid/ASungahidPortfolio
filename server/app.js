@@ -2,6 +2,8 @@
 import express from 'express';
 import helmet from 'helmet';
 import { publicRoutes } from './routes/public.js';
+import { adminRoutes } from './routes/admin.js';
+import { sessionMiddleware, authRoutes, requireAdmin, csrf } from './auth.js';
 
 export function createApp({ config, db }) {
   const app = express();
@@ -38,6 +40,9 @@ export function createApp({ config, db }) {
   });
 
   app.use('/api', publicRoutes(db));
+
+  app.use('/api/admin', sessionMiddleware(config, db), authRoutes(db));
+  app.use('/api/admin', requireAdmin, csrf, adminRoutes(db, config));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 

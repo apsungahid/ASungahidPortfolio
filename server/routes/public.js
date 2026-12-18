@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, slug } from '../validate.js';
 import * as S from '../serialize.js';
+import { photoQueries } from '../photos.js';
 
 const photosQuery = z.object({
   category: slug.optional(),
@@ -20,16 +21,6 @@ export function publicRoutes(db) {
           WHERE x.category_id = c.id ORDER BY p.lock_crop, p.sort_order, p.id LIMIT 1) AS lead_photo_id
       FROM categories c JOIN photo_categories pc ON pc.category_id = c.id
       GROUP BY c.id ORDER BY c.sort_order, c.name`),
-    photos: db.prepare(`
-      SELECT p.*, s.slug AS series_slug FROM photos p LEFT JOIN series s ON s.id = p.series_id
-      WHERE (:category IS NULL OR EXISTS (SELECT 1 FROM photo_categories pc JOIN categories c ON c.id = pc.category_id
-                                         WHERE pc.photo_id = p.id AND c.slug = :category))
-        AND (:series IS NULL OR s.slug = :series)
-        AND (:tag IS NULL OR EXISTS (SELECT 1 FROM json_each(p.tags_json) WHERE value = :tag))
-      ORDER BY p.sort_order, p.id`),
-    photoCats: db.prepare(`
-      SELECT pc.photo_id, c.name FROM photo_categories pc JOIN categories c ON c.id = pc.category_id
-      ORDER BY c.sort_order, c.name`),
     series: db.prepare('SELECT * FROM series ORDER BY sort_order, id'),
     gear: db.prepare('SELECT * FROM gear_items ORDER BY id')
   };
@@ -41,16 +32,8 @@ export function publicRoutes(db) {
 
   r.get('/categories', (req, res) => res.json(q.categories.all().map(S.category)));
 
-  r.get('/photos', query(photosQuery), (req, res) => {
-    const { category = null, series = null, tag = null } = req.valid.query;
-    const rows = q.photos.all({ category, series, tag });
-    const cats = new Map();
-    for (const { photo_id, name } of q.photoCats.all()) {
-      if (!cats.has(photo_id)) cats.set(photo_id, []);
-      cats.get(photo_id).push(name);
-    }
-    res.json(rows.map(row => S.photo(row, cats.get(row.id) ?? [])));
-  });
+  const photos = photoQueries(db);
+  r.get('/photos', query(photosQuery), (req, res) => res.json(photos.find(req.valid.query)));
 
   r.get('/series', (req, res) => res.json(q.series.all().map(S.series)));
 

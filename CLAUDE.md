@@ -21,8 +21,8 @@ This file is the project brief. Read it fully before changing anything, and keep
 | Server | Express 5 |
 | Database | SQLite via `better-sqlite3` (WAL mode, foreign keys on) |
 | Validation | `zod` on every request body and query |
-| Auth | Single admin; `argon2` password hash; `express-session` with a SQLite-backed store; httpOnly + secure + sameSite=lax cookie; CSRF token on state-changing routes |
-| Uploads | `multer` (memory or temp dir) then `sharp` for resizing and format conversion |
+| Auth | Single admin; `argon2` password hash; `express-session` with `better-sqlite3-session-store` (creates its own `sessions` table); httpOnly + secure + sameSite=lax cookie; CSRF token on state-changing routes |
+| Uploads | `multer` (temp dir under `DATA_DIR/tmp`) then `sharp` for resizing and format conversion; `exifr` reads camera EXIF (never GPS) |
 | Security | `helmet`, `express-rate-limit`, strict CSP, upload size and MIME limits |
 | Email (optional) | `nodemailer` over SMTP, to notify the photographer of new inquiries |
 | Front end | Existing vanilla ES modules, served statically. No framework and no bundler unless a real need appears |
@@ -150,6 +150,8 @@ Mapping from the prototype: the old single `category` string becomes rows in `ph
     serialize.js            row -> API JSON (public photo omits notes)
     media.js                derivative naming and URLs (shared by API and image pipeline)
     slug.js                 slugify / uniqueSlug
+    photos.js               photo listing shared by public and admin routes
+    create-admin.js         CLI for npm run create-admin (hidden password input; piped input works too)
     migrations/001_init.sql
     seed.js                 optional demo content (npm run seed)
     auth.js                 login, logout, requireAdmin, csrf
@@ -327,6 +329,18 @@ npm test               # node --test
   - Series have no category column; `store.js` shows the category most of the series' photos share.
   - The front end shows "Loading…" until the API answers, then real data. It falls back to the labelled sample content per collection when the DB is empty, or entirely if the server is unreachable. Write functions in `store.js` are stubs until Phases 3-5.
   - `server/seed.js` imports `public/js/seed.js` so there is one source of demo content. It refuses to run in production and refuses to overwrite content without `--reset` (which never touches admin, inquiries or plans).
+- **Phase 3 (done):** Studio sign-in, CSRF, uploads, editing. Decisions:
+  - Session cookie `pf.sid` (httpOnly, sameSite=lax, secure in production, 7 days). Without `SESSION_SECRET` in development a random secret is used, so sign-ins end on restart. The CSRF token is per session, returned by `POST /login` and `GET /me`, and must be sent as `X-CSRF-Token` on every admin POST/PATCH/PUT/DELETE (logout included). Login: 5 failures per 15 min per IP, then 429; failures take at least 400 ms; unknown email and wrong password give the same message.
+  - `npm run create-admin` replaces the single admin row and deletes all sessions (signs out every device).
+  - Uploads: magic bytes decide the type (the name and the browser's MIME type are ignored). The original goes to `uploads/<uuid>.<ext>`; derivatives are generated with orientation applied and no metadata, so GPS is stripped. Width and height are stored as displayed (after the EXIF orientation). If any file in a request fails, the request writes no rows and removes every file it wrote.
+  - **HEIC limitation:** the prebuilt `sharp` decodes AVIF but not iPhone HEIC (HEVC). HEIC uploads are accepted by type, then refused with a 415 that tells the owner to export JPEG or set the iPhone camera to "Most Compatible". Adding HEIC support would need another dependency (ask first).
+  - The Studio uploads one file per request (with the same categories) so it can show progress and keep earlier photos if a later one fails. The API still accepts up to 40 files per request. Category names that are not in the DB yet are sent as `newCategories`.
+  - A category that still has photos cannot be deleted (409). Deleting a series keeps its photos (series_id becomes NULL). Slugs are regenerated when a category or series is renamed.
+  - The Studio photo form has Alt text and Caption fields and no longer edits aspect ratio (it comes from the file). New uploads are flagged "needs alt text" in the list. The site form edits a currency code (PHP, USD...). Series no longer have their own category field.
+  - "Load sample content" is gone from the Studio: demo content is `npm run seed` only. The Data tab has "Download backup" (`GET /api/admin/export`, which excludes the admin table and sessions).
+  - `util.saveFile` now downloads with a Blob and a temporary link (the prototype's capability branch is removed).
+  - Studio repaints when its last dialog closes, because repaints are skipped while a dialog is open.
+- Still to do from the porting plan: replace the Assistant's "Ask Claude" button with "Copy as prompt" (Phase 5), and remove the remaining `window.claude` references in `main.js` and `util.cap`.
 - Notes found while porting: the prototype has no engine unit tests yet (write `test/engine.test.js` from scratch). `assistant-ui.js` sets `innerHTML` for the engine's SVG diagram (engine output, not user data; review when touching it). On a 390px phone the top nav overflows and "Inquire" is off-screen; fix in Phase 6. `index.html` `<title>` still says "Photographer portfolio and assistant", and the brand link reads "Ines Calloway" until the script runs.
 
 ## 15. Open questions for the owner

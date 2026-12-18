@@ -1,7 +1,7 @@
 // Photographer's studio: inquiry triage, photo and gear management, site and rates.
-// The view is hidden from visitors, and the database rules also refuse their reads and writes.
-import { h, $, uid, copyText, toast, money, longDate, ratioLabel } from './util.js';
-import { state, saveDoc, deleteDoc, saveSite, setInquiryStatus, uploadPhotoFile, seedSample, allCategories, photoCats } from './store.js';
+// Gated by the server session (GET /api/admin/me); every write is checked again by the API.
+import { h, copyText, toast, money, longDate, ratioLabel, saveFile } from './util.js';
+import { state, saveDoc, deleteDoc, saveSite, setInquiryStatus, uploadPhotos, addCategory, removeCategory, login, logout, exportData, allCategories, photoCats } from './store.js';
 import { media } from './gallery.js';
 import { quoteFromInquiry } from './assistant-ui.js';
 import { draftQuote } from './engine.js';
@@ -17,7 +17,7 @@ function modal(title, body, foot) {
   const back = h('div', { class: 'modal-back', onclick: e => { if (e.target === back) close(); } });
   const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('h3', {}, title), body, foot);
   back.append(box); document.body.append(back);
-  const close = () => { back.remove(); modals--; prev && prev.focus && prev.focus(); document.removeEventListener('keydown', esc); };
+  const close = () => { back.remove(); modals--; document.removeEventListener('keydown', esc); if (!modals) rerender(); prev && prev.isConnected && prev.focus ? prev.focus() : null; }; // repaint skipped while open
   const esc = e => { if (e.key === 'Escape') close(); }; document.addEventListener('keydown', esc);
   setTimeout(() => { const f = box.querySelector('input,select,textarea,button'); f && f.focus(); }, 0);
   return close;
@@ -61,7 +61,7 @@ function openForm({ title, fields, value, onSave }) {
 const T = (label, k, type = 'text', extra = {}) => ({ label, k, type, ...extra });
 const PHOTO_FIELDS = () => [T('Title', 'title', 'text', { req: true }), T('Categories (choose one or more)', 'categories', 'multi', { req: true, wide: true, options: allCategories().map(c => [c, c]) }),
   T('Series', 'series', 'select', { options: [['', 'None'], ...state.series.map(s => [s.id, s.title])] }), T('Year', 'year', 'number', { step: 1 }),
-  T('Aspect ratio (width ÷ height)', 'aspectRatio', 'number', { step: 0.001, req: true }), T('Location', 'location'),
+  T('Alt text (describe the photo for screen readers)', 'alt', 'text', { wide: true }), T('Caption', 'caption', 'textarea', { wide: true }), T('Location', 'location'),
   T('Crop locked', 'lockCrop', 'checkbox'), T('Feature on Work page', 'hero', 'checkbox'),
   T('Tags, comma separated', 'tags', 'list', { wide: true }), T('Notes', 'notes', 'textarea', { wide: true }),
   T('Camera', 'exif.camera'), T('Lens', 'exif.lens'), T('Focal length (mm)', 'exif.focal', 'number'), T('Aperture (f/)', 'exif.aperture', 'number'), T('Shutter, e.g. 1/500', 'exif.shutter'), T('ISO', 'exif.iso', 'number'), T('White balance', 'exif.wb'), T('Lighting notes', 'exif.flash')];
@@ -93,16 +93,16 @@ function panelEnq() {
 function panelPhotos() {
   const sample = state.usingSample.photos, fileIn = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, id: 'add-file', onchange: e => { const fl = [...e.target.files]; e.target.value = ''; if (fl.length) openUpload(fl); } });
   return h('div', {},
-    sample ? h('div', { class: 'banner' }, h('p', {}, h('b', {}, 'You are looking at sample frames. '), 'Load them into your database to edit them, or add your own photo. Adding your first photo replaces the sample set on the public pages.'), btn('Load sample content', loadSample, 'btn')) : null,
-    h('div', { class: 'cta' }, state.assets ? [fileIn, btn('Add photos', () => fileIn.click(), 'btn')] : h('p', { class: 'note' }, 'Uploads are not available in this view.')),
-    h('div', { class: 'tbl wide' }, h('table', {}, h('thead', {}, h('tr', {}, ['', 'Title', 'Categories', 'Ratio', 'Crop lock', ''].map(x => h('th', {}, x)))), h('tbody', {}, state.photos.map(p => h('tr', {}, h('td', { class: 'thumb' }, media(p, 140)), h('td', {}, h('b', {}, p.title), h('br'), h('span', { class: 'k' }, p.location || '')), h('td', {}, photoCats(p).join(', ')), h('td', {}, ratioLabel(p.aspectRatio || 1.5)),
+    sample ? h('div', { class: 'banner' }, h('p', {}, h('b', {}, 'No photos uploaded yet. '), 'The public pages show generated sample frames until you add your own. Your first upload replaces them.')) : null,
+    h('div', { class: 'cta' }, fileIn, btn('Add photos', () => fileIn.click(), 'btn'), h('span', { class: 'note' }, 'JPEG, PNG, WebP, AVIF or HEIC, up to 25 MB each.')),
+    h('div', { class: 'tbl wide' }, h('table', {}, h('thead', {}, h('tr', {}, ['', 'Title', 'Categories', 'Ratio', 'Crop lock', ''].map(x => h('th', {}, x)))), h('tbody', {}, state.photos.map(p => h('tr', {}, h('td', { class: 'thumb' }, media(p, 140)), h('td', {}, h('b', {}, p.title), h('br'), h('span', { class: 'k' }, [p.location, !p.alt && !sample ? 'needs alt text' : ''].filter(Boolean).join(' · '))), h('td', {}, photoCats(p).join(', ')), h('td', {}, ratioLabel(p.aspectRatio || 1.5)),
       h('td', {}, h('input', { type: 'checkbox', checked: p.lockCrop ? true : null, disabled: sample ? true : null, 'aria-label': 'Crop locked: ' + p.title, onchange: act(e => saveDoc('photos', { ...p, lockCrop: e.target.checked })) })),
       h('td', { class: 'row-act' }, btn('Edit', () => openForm({ title: 'Edit photo', fields: PHOTO_FIELDS(), value: p, onSave: v => saveDoc('photos', v) }), 'btn-s', { disabled: sample ? true : null }),
-        btn('Delete', act(async () => { if (await confirmBox(`Delete “${p.title}”? The uploaded file stays in storage.`)) { await deleteDoc('photos', p.id); toast('Deleted'); } }), 'btn-s', { disabled: sample ? true : null }))))))),
-    h('h4', {}, 'Series'), h('ul', { class: 'saved' }, state.series.map(s => h('li', {}, h('div', {}, h('b', {}, s.title), h('span', {}, `${s.category} · ${s.year}`)),
+        btn('Delete', act(async () => { if (await confirmBox(`Delete “${p.title}”? Its files are removed from the server as well.`)) { await deleteDoc('photos', p.id); toast('Deleted'); } }), 'btn-s', { disabled: sample ? true : null }))))))),
+    h('h4', {}, 'Series'), h('ul', { class: 'saved' }, state.series.map(s => h('li', {}, h('div', {}, h('b', {}, s.title), h('span', {}, [s.category, s.year].filter(Boolean).join(' · '))),
       btn('Edit', () => openForm({ title: 'Edit series', fields: SERIES_FIELDS, value: s, onSave: v => saveDoc('series', v) }), 'btn-s', { disabled: sample ? true : null }),
       btn('Delete', act(async () => { if (await confirmBox(`Delete the series “${s.title}”? Photos in it stay but become unassigned.`)) await deleteDoc('series', s.id); }), 'btn-s', { disabled: sample ? true : null })))),
-    btn('Add series', () => openForm({ title: 'New series', fields: SERIES_FIELDS, value: { id: uid('s-'), category: 'Wildlife', year: new Date().getFullYear(), order: state.series.length }, onSave: v => saveDoc('series', v) }), 'btn-s', { disabled: sample ? true : null }));
+    btn('Add series', () => openForm({ title: 'New series', fields: SERIES_FIELDS, value: { year: new Date().getFullYear() }, onSave: v => saveDoc('series', v) }), 'btn-s'));
 }
 function openUpload(files) {
   const picked = new Set(), cats = allCategories(), added = [], status = h('p', { class: 'note', role: 'status' }), err = h('p', { class: 'err', role: 'alert' });
@@ -121,25 +121,23 @@ function openUpload(files) {
     h('div', { class: 'modal-foot' }, btn('Cancel', () => close()), save));
   save.onclick = async () => {
     err.textContent = ''; if (!picked.size) { err.textContent = 'Choose at least one category.'; return; }
+    const big = files.find(f => f.size > 25 * 1024 * 1024);
+    if (big) { err.textContent = `${big.name} is larger than 25 MB.`; return; }
     save.disabled = true; const list = [...picked];
     try {
-      for (let i = 0; i < files.length; i++) {
-        status.textContent = `Uploading ${i + 1} of ${files.length}…`;
-        const up = await uploadPhotoFile(files[i]);
-        await saveDoc('photos', { title: titles[i].value.trim() || 'Untitled', category: list[0], categories: list, series: series.value || '', year: new Date().getFullYear(), lockCrop: false, tags: [], exif: {}, notes: '', order: state.photos.length + i, ...up });
-      }
-      if (added.length) await saveSite({ ...state.site, categories: [...new Set([...(state.site.categories || []), ...cats, ...added])] });
-      close(); toast(`Added ${files.length} photo${files.length > 1 ? 's' : ''}`);
+      await uploadPhotos(files, { categories: list.filter(c => !added.includes(c)), newCategories: list.filter(c => added.includes(c)), seriesId: series.value, titles: titles.map(t => t.value.trim()) },
+        (i, n) => { status.textContent = `Uploading and processing ${i} of ${n}…`; });
+      close(); toast(`Added ${files.length} photo${files.length > 1 ? 's' : ''}. Add alt text to each one.`);
     } catch (e) { err.textContent = (e && e.message) || 'Upload stopped. Photos already uploaded are kept; try the rest again.'; save.disabled = false; status.textContent = ''; }
   };
 }
-const SERIES_FIELDS = [T('Title', 'title', 'text', { req: true }), T('Category', 'category'), T('Year', 'year', 'number', { step: 1 }), T('Blurb', 'blurb', 'textarea', { wide: true })];
+const SERIES_FIELDS = [T('Title', 'title', 'text', { req: true }), T('Year', 'year', 'number', { step: 1 }), T('Blurb', 'blurb', 'textarea', { wide: true })];
 
 function panelGear() {
   const sample = state.usingSample.gear, dis = sample ? true : null;
   return h('div', {},
-    sample ? h('div', { class: 'banner' }, h('p', {}, h('b', {}, 'This is the sample kit. '), 'Load it into your database to edit it, or add your own items. Adding your first item replaces the sample kit.'), btn('Load sample content', loadSample, 'btn')) : null,
-    [['body', 'Bodies'], ['lens', 'Lenses'], ['tc', 'Teleconverters']].map(([k, l]) => h('section', {}, h('div', { class: 'sec-h tight' }, h('h4', {}, l), btn('Add', () => openForm({ title: 'Add ' + l.toLowerCase().replace(/s$/, ''), fields: GEAR_FIELDS(k), value: { id: uid('g-'), kind: k, mount: k === 'tc' ? 'any' : '', sensor: 'FF', tc: [], order: state.gear.length }, onSave: v => saveDoc('gear_items', v) }))),
+    sample ? h('div', { class: 'banner' }, h('p', {}, h('b', {}, 'This is the sample kit. '), 'Add your own items; your first item replaces the sample kit on the public pages.')) : null,
+    [['body', 'Bodies'], ['lens', 'Lenses'], ['tc', 'Teleconverters']].map(([k, l]) => h('section', {}, h('div', { class: 'sec-h tight' }, h('h4', {}, l), btn('Add', () => openForm({ title: 'Add ' + l.toLowerCase().replace(/s$/, ''), fields: GEAR_FIELDS(k), value: k === 'body' ? { kind: k, sensor: 'FF' } : k === 'lens' ? { kind: k, tc: [] } : { kind: k, mount: 'any' }, onSave: v => saveDoc('gear_items', v) }))),
       h('ul', { class: 'saved' }, state.gear.filter(g => g.kind === k).map(g => h('li', {}, h('div', {}, h('b', {}, g.name), h('span', {}, k === 'body' ? `${g.mount} · ${g.sensor} · ${g.mp} MP · AF to f/${g.afLimitF}` : k === 'lens' ? `${g.mount} · ${g.fMin}–${g.fMax} mm · f/${g.apWide}–${g.apTele}` : `${g.factor}×`)),
         btn('Edit', () => openForm({ title: 'Edit ' + g.name, fields: GEAR_FIELDS(k), value: g, onSave: v => saveDoc('gear_items', v) }), 'btn-s', { disabled: dis }),
         btn('Delete', act(async () => { if (await confirmBox(`Remove ${g.name} from the kit list?`, 'Remove')) await deleteDoc('gear_items', g.id); }), 'btn-s', { disabled: dis })))))),
@@ -152,39 +150,46 @@ function panelSite() {
     btn('Edit', () => openForm({ title: 'Edit ' + r.label, fields, value: r, onSave: v => saveAs(n => { n[key][i] = v; })() }))))));
   return h('div', {},
     state.usingSample.site ? h('div', { class: 'banner' }, h('p', {}, h('b', {}, 'These are sample details. '), 'Saving any change stores your own copy.')) : null,
-    h('section', {}, h('h4', {}, 'Studio'), h('p', {}, `${S.name}. ${S.email}. ${S.location}.`), btn('Edit studio details', () => openForm({ title: 'Studio details', value: S, fields: [T('Name', 'name', 'text', { req: true }), T('Tagline', 'tagline', 'text', { wide: true }), T('Email', 'email', 'text', { req: true }), T('Location line', 'location'), T('Facebook page URL', 'social.facebook', 'text', { wide: true }), T('Facebook share link', 'social.facebookShare', 'text', { wide: true }), T('Instagram URL', 'social.instagram', 'text', { wide: true }), T('Currency symbol', 'currency'), T('Deposit %', 'depositPct', 'number'), T('Short-notice surcharge %', 'rushPct', 'number'), T('Delivery, working days', 'turnaroundDays', 'number')], onSave: v => saveSite(v) }))),
-    h('section', {}, h('h4', {}, 'Categories'), h('p', { class: 'note' }, 'Photos can be in several categories. Categories with no photos are hidden from the public gallery.'), h('div', { class: 'tags' }, allCategories().map(c => h('span', { class: 'ref' }, c, h('button', { type: 'button', 'aria-label': 'Remove category ' + c, onclick: act(async () => { if (state.photos.some(p => photoCats(p).includes(c))) { toast('Move the photos out of ' + c + ' first.'); return; } await saveSite({ ...S, categories: allCategories().filter(x => x !== c) }); }) }, '×')))), btn('Add category', () => openForm({ title: 'New category', value: {}, fields: [T('Name', 'name', 'text', { req: true })], onSave: v => saveSite({ ...S, categories: [...new Set([...allCategories(), v.name])] }) }))),
+    h('section', {}, h('h4', {}, 'Studio'), h('p', {}, [S.name, S.email, S.location].filter(Boolean).join('. ') + '.'), btn('Edit studio details', () => openForm({ title: 'Studio details', value: S, fields: [T('Name', 'name', 'text', { req: true }), T('Tagline', 'tagline', 'text', { wide: true }), T('Email', 'email', 'text', { req: true }), T('Location line', 'location'), T('Facebook page URL', 'social.facebook', 'text', { wide: true }), T('Facebook share link', 'social.facebookShare', 'text', { wide: true }), T('Instagram URL', 'social.instagram', 'text', { wide: true }), T('Currency code, e.g. PHP or USD', 'currencyCode', 'text', { req: true }), T('Deposit %', 'depositPct', 'number'), T('Short-notice surcharge %', 'rushPct', 'number'), T('Delivery, working days', 'turnaroundDays', 'number')], onSave: v => saveSite(v) }))),
+    h('section', {}, h('h4', {}, 'Categories'), h('p', { class: 'note' }, 'Photos can be in several categories. Categories with no photos are hidden from the public gallery.'), h('div', { class: 'tags' }, allCategories().map(c => h('span', { class: 'ref' }, c, h('button', { type: 'button', 'aria-label': 'Remove category ' + c, onclick: act(async () => { if (state.photos.some(p => photoCats(p).includes(c))) { toast('Move the photos out of ' + c + ' first.'); return; } await removeCategory(c); toast('Removed ' + c); }) }, '×')))), btn('Add category', () => openForm({ title: 'New category', value: {}, fields: [T('Name', 'name', 'text', { req: true })], onSave: v => addCategory(v.name) }))),
     list('Rates', S.rates, [T('Label', 'label', 'text', { req: true }), T('Base price', 'base', 'number'), T('Hours included', 'baseHours', 'number'), T('Images included', 'baseImages', 'number'), T('Extra hour', 'hour', 'number'), T('Extra image', 'image', 'number'), T('Note', 'note', 'textarea', { wide: true })], 'rates'),
     list('Licensing', S.usage, [T('Label', 'label', 'text', { req: true }), T('Multiplier', 'mult', 'number')], 'usage'),
     list('Travel', S.travel, [T('Label', 'label', 'text', { req: true }), T('Fee', 'fee', 'number')], 'travel'));
 }
 
-let seeding = '';
-async function loadSample() {
-  if (!(await confirmBox('Write the sample photos, series, kit and rates into your database? Existing items with the same ids are overwritten.', 'Load sample'))) return;
-  try { await seedSample((n, t) => { seeding = `Writing ${n} of ${t}…`; const b = $('#seed-status'); if (b) b.textContent = seeding; }); seeding = ''; toast('Sample content loaded'); }
-  catch (e) { seeding = ''; toast((e && e.message) || 'Loading stopped part way. Run it again to finish.'); }
+async function downloadBackup() {
+  const text = await exportData();
+  saveFile(`portfolio-export-${new Date().toISOString().slice(0, 10)}.json`, text);
 }
 function panelData() {
   return h('div', {},
-    h('section', {}, h('h4', {}, 'Collections'), h('ul', { class: 'saved' }, [['photos', state.photos.length, state.usingSample.photos], ['series', state.series.length, state.usingSample.series], ['gear_items', state.gear.length, state.usingSample.gear], ['inquiries', state.inquiries.length, false], ['shoot_plans', state.plans.length, false]].map(([k, n, s]) => h('li', {}, h('div', {}, h('b', {}, k), h('span', {}, `${n} ${s ? 'sample ' : ''}item${n === 1 ? '' : 's'}`)))))),
-    h('section', {}, h('h4', {}, 'Sample content'), h('p', {}, 'Photos on the public pages are generated placeholders until you upload your own. Loading the sample set copies everything into the database so you can edit it.'), btn('Load sample content', loadSample, 'btn'), h('p', { id: 'seed-status', class: 'note' }, seeding)),
-    h('section', {}, h('h4', {}, 'Who can do what'), h('ul', { class: 'plain' }, h('li', {}, 'Everyone who can open the page reads photos, series, gear and rates.'), h('li', {}, 'Only editors of this page write photos, series, gear, rates and status changes.'), h('li', {}, 'Signed-in contributors can send an enquiry. Only editors can read enquiries.'), h('li', {}, 'People who open the link without signing in see the portfolio but cannot send the form from this page. They get a copy-as-email fallback.'))));
+    h('section', {}, h('h4', {}, 'Collections'), h('ul', { class: 'saved' }, [['Photos', state.photos.length, state.usingSample.photos], ['Series', state.series.length, state.usingSample.series], ['Kit', state.gear.length, state.usingSample.gear], ['Categories', state.categoryList.length, false], ['Enquiries', state.inquiries.length, false], ['Saved plans', state.plans.length, false]].map(([k, n, s]) => h('li', {}, h('div', {}, h('b', {}, k), h('span', {}, `${n} ${s ? 'sample ' : ''}item${n === 1 ? '' : 's'}`)))))),
+    h('section', {}, h('h4', {}, 'Backup'), h('p', {}, 'Download everything in the database as one JSON file: site, categories, series, photo details, kit, enquiries and plans. Photo files are backed up separately on the server.'), btn('Download backup', act(downloadBackup), 'btn')),
+    h('section', {}, h('h4', {}, 'Who can do what'), h('ul', { class: 'plain' }, h('li', {}, 'Visitors see photos, series, kit and rates. They never see your notes, enquiries or the original photo files.'), h('li', {}, 'Only you, signed in here, can upload, edit, delete and read enquiries. The server checks every change.'), h('li', {}, 'Signing in again on another device works; changing the password with npm run create-admin signs out every device.'))));
 }
 
-function renderLocked(root) {
-  root.replaceChildren(h('section', { class: 'locked' }, h('p', { class: 'k' }, 'Studio'), h('h1', { class: 'h2' }, 'This area is for the photographer.'),
-    h('p', {}, state.loaded ? 'Open this page while signed in as its owner or an editor to review enquiries and manage photos.' : 'Checking your access…'),
-    h('p', { class: 'note' }, 'Enquiries are stored where only editors of this page can read them, so this is enforced by the database and not only by hiding this screen.'), h('a', { class: 'btn-s', href: '#work' }, 'Back to the portfolio')));
+function renderLogin(root) {
+  if (!state.loaded) { root.replaceChildren(h('p', { class: 'note', role: 'status' }, 'Checking your access…')); return; }
+  const err = h('p', { class: 'err', role: 'alert' });
+  const email = h('input', { id: 'li-email', type: 'email', autocomplete: 'username', required: true });
+  const pw = h('input', { id: 'li-pw', type: 'password', autocomplete: 'current-password', required: true });
+  const submit = h('button', { type: 'submit', class: 'btn' }, 'Sign in');
+  const form = h('form', { class: 'login', onsubmit: async e => {
+    e.preventDefault(); err.textContent = ''; submit.disabled = true; submit.textContent = 'Signing in…';
+    try { await login(email.value.trim(), pw.value); toast('Signed in'); }
+    catch (x) { err.textContent = (x && x.message) || 'Could not sign in.'; submit.disabled = false; submit.textContent = 'Sign in'; pw.value = ''; pw.focus(); }
+  } }, h('div', { class: 'f' }, h('label', { for: 'li-email' }, 'Email'), email), h('div', { class: 'f' }, h('label', { for: 'li-pw' }, 'Password'), pw), err, h('div', { class: 'cta' }, submit, h('a', { class: 'btn-s', href: '#work' }, 'Back to the portfolio')));
+  root.replaceChildren(h('section', { class: 'locked' }, h('p', { class: 'k' }, 'Studio'), h('h1', { class: 'h2' }, 'Sign in'),
+    h('p', {}, 'This area is for the photographer: enquiries, photos, kit and rates.'), form));
 }
 
 let hostRoot = null;
 function rerender() { if (hostRoot) renderStudio(hostRoot); }
 export function renderStudio(root) {
   hostRoot = root;
-  if (state.role !== 'admin') return renderLocked(root);
+  if (state.role !== 'admin') return renderLogin(root);
   const tabs = [['enq', `Enquiries${state.inquiries.filter(q => q.status === 'new').length ? ' (' + state.inquiries.filter(q => q.status === 'new').length + ')' : ''}`], ['photos', 'Photos'], ['gear', 'Kit'], ['site', 'Site and rates'], ['data', 'Data']];
   const panel = { enq: panelEnq, photos: panelPhotos, gear: panelGear, site: panelSite, data: panelData }[tab]();
-  root.replaceChildren(h('div', { class: 'sec-h' }, h('h1', { class: 'h2' }, 'Studio'), h('p', { class: 'k' }, state.dbReady ? 'Signed in as the photographer' : 'Database unavailable: changes cannot be saved')),
+  root.replaceChildren(h('div', { class: 'sec-h' }, h('h1', { class: 'h2' }, 'Studio'), h('p', { class: 'k' }, state.dbReady ? `Signed in as ${state.adminEmail}` : 'Database unavailable: changes cannot be saved', ' ', btn('Sign out', act(async () => { await logout(); toast('Signed out'); }), 'link'))),
     h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, l]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; rerender(); } }, l))), panel);
 }

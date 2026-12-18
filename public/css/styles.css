@@ -263,3 +263,7 @@ body.as-open #assistant { transform: none; visibility: visible; }
 .chips-in { display: flex; flex-wrap: wrap; gap: 8px; } .chips-in label { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 99px; padding: 5px 12px; font: .85rem var(--body); color: var(--ink); cursor: pointer; } .chips-in label:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .chips-in input { accent-color: var(--accent); } .up-row { display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 10px; } .up-add { display: flex; gap: 8px; margin-top: 10px; } .up-add input { flex: 1; background: var(--bg); border: 1px solid var(--line); padding: 7px 10px; border-radius: 2px; }
 @media (max-width: 900px) { .pn-track { height: 70vh; } .pn { flex-basis: 72%; } }
+
+/* Studio sign-in */
+.login { display: grid; gap: 14px; max-width: 420px; margin-top: 22px; }
+.login .f input { background: var(--bg2); border: 1px solid var(--line); border-radius: 2px; padding: 10px; }

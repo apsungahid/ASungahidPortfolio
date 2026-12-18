@@ -61,16 +61,16 @@ export function cap(name) {
   return caps[name];
 }
 
-// Saves through the downloads capability; falls back to copying so nothing is lost.
-export async function saveFile(filename, text) {
-  const dl = await cap('downloads');
-  if (dl) {
-    try { await dl.save({ filename, data: text }); toast('Saved ' + filename); return true; }
-    catch (e) { if (e && e.code === 'declined') return false; }
-  }
-  const ok = await copyText(text, true);
-  toast(ok ? 'Download is not available here, so the text was copied' : 'Download is not available here');
-  return false;
+// Downloads text as a file through a Blob and a temporary link.
+export function saveFile(filename, text) {
+  const type = /\.json$/i.test(filename) ? 'application/json' : /\.md$/i.test(filename) ? 'text/markdown' : 'text/plain';
+  try {
+    const url = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }));
+    const a = h('a', { href: url, download: filename }); a.hidden = true;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('Saved ' + filename); return true;
+  } catch { toast('Could not download the file'); return false; }
 }
 
 export function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
