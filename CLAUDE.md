@@ -395,6 +395,7 @@ npm test               # node --test
 
 - **Simple site, step 2:** migration 006 (`pages`, `site.phone`), `public/js/pages.js` (About, Contact, plain-text paragraphs), phone menu, the admin's About & Contact tab and photo picker, `PATCH /api/admin/site`. 59 tests pass.
 - **Simple site, step 3:** migration 007, `server/content.js` (stories, awards, public and admin routes), `GET /api/menu`, `public/js/stories.js` (Stories list, one story, Awards), the admin's Stories editor (`pickPhotos` picks several photos in order) and Awards & features tab. Menu breakpoint moved to 900px. 63 tests pass.
+- **Photo loader and sample copy:** `npm run import-photos -- <folder> [--album "Title"] [--category "Name"] [--match text] [--manifest file.json] [--append]` (`server/import-photos.js`) adds a folder of photos through the upload pipeline; a manifest sets titles, albums (in order, with covers), categories and the slideshow. It refuses a database that already has photos unless `--append`. A sample copy with the owner's 49 sample photos lives in `data/sample` (git-ignored, with its manifest); run it with `DATA_DIR=data/sample PORT=3011 npm start`. RAW files (.CR3, .DNG) are skipped. 65 tests pass.
 
 ## 15. Open questions for the owner
 

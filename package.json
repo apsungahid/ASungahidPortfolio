@@ -13,7 +13,8 @@
     "migrate": "node server/migrate.js",
     "test": "node --test \"test/**/*.test.js\"",
     "seed": "node server/seed.js",
-    "create-admin": "node server/create-admin.js"
+    "create-admin": "node server/create-admin.js",
+    "import-photos": "node server/import-photos.js"
   },
   "dependencies": {
     "argon2": "^0.45.3",
