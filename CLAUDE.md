@@ -1,0 +1,319 @@
+# Apsungahid Stories: Portfolio + Photography Assistant
+
+A responsive photographer portfolio with a built-in Photography Assistant, a booking form and a private photographer studio.
+This file is the project brief. Read it fully before changing anything, and keep it updated as decisions change.
+
+## 1. Goal and status
+
+- **Goal:** turn the working prototype (a single-page Claude artifact using a hosted key-value db) into a self-hosted Node.js + SQLite app, deployed to DigitalOcean.
+- **Prototype:** `js/`, `css/` and `index.html` in this repo are the prototype front end (vanilla ES modules, no build step). Reuse them. Do not rewrite the UI from scratch.
+- **Owner:** one photographer (single admin user). Public visitors never log in.
+- **Brand:** Apsungahid Stories.
+  - Instagram: https://www.instagram.com/apsungahid
+  - Facebook: https://www.facebook.com/apsungahidstories and https://www.facebook.com/share/1AF8MPJDG9/
+- **Reference sites for the gallery:** https://hipa.ae/gallery and https://icc.dualcrest.com/gallery (the owner's own site). Entry view is tall category panels in a horizontal carousel with a "N photographs" label and a serif category name. Clicking a panel opens that category (hero banner, "All galleries" button, underlined tab row, photo grid).
+
+## 2. Stack (decided)
+
+| Layer | Choice |
+|---|---|
+| Runtime | Node.js 22 LTS, ES modules (`"type": "module"`) |
+| Server | Express 5 |
+| Database | SQLite via `better-sqlite3` (WAL mode, foreign keys on) |
+| Validation | `zod` on every request body and query |
+| Auth | Single admin; `argon2` password hash; `express-session` with a SQLite-backed store; httpOnly + secure + sameSite=lax cookie; CSRF token on state-changing routes |
+| Uploads | `multer` (memory or temp dir) then `sharp` for resizing and format conversion |
+| Security | `helmet`, `express-rate-limit`, strict CSP, upload size and MIME limits |
+| Email (optional) | `nodemailer` over SMTP, to notify the photographer of new inquiries |
+| Front end | Existing vanilla ES modules, served statically. No framework and no bundler unless a real need appears |
+| Tests | `node:test` + `supertest`; Playwright for smoke tests |
+| Process | `systemd` on a DigitalOcean Droplet behind Caddy (automatic HTTPS) |
+
+Keep dependencies few. Ask before adding any that is not listed above.
+
+## 3. Design rules (must hold)
+
+- Dark, warm-black "darkroom contact sheet" look. Accent is grease-pencil red `#e8452c`; amber for photo-count labels.
+- Type: Instrument Serif (display), Hanken Grotesk (body), DM Mono (labels). Self-host the fonts in production instead of using the Google Fonts CDN.
+- **Never crop protected frames.** A photo with `lock_crop = 1` is shown with `object-fit: contain` everywhere: panels, grid, lightbox. Preserve every photo's aspect ratio.
+- Top nav is exactly: Work, Galleries, Assistant (opens the side drawer), Gear & Rates, Inquire. A "Studio" link for the admin sits apart from these.
+- Accessible: visible focus, keyboard-operable carousel and lightbox, `prefers-reduced-motion` respected, real alt text on every photo.
+
+## 4. Data model (SQLite)
+
+Photos and categories are many-to-many. **A photo can belong to several categories.** The upload flow only asks "which categories?".
+
+```sql
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE site (            -- single row, id = 1
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  name TEXT NOT NULL, tagline TEXT, email TEXT,
+  instagram TEXT, facebook TEXT, facebook_share TEXT,
+  currency TEXT NOT NULL DEFAULT 'PHP',
+  deposit_pct INTEGER NOT NULL DEFAULT 30,
+  rush_pct INTEGER NOT NULL DEFAULT 25,
+  turnaround_days INTEGER NOT NULL DEFAULT 10,
+  rates_json TEXT NOT NULL DEFAULT '{}',       -- per shoot type
+  usage_json TEXT NOT NULL DEFAULT '{}',       -- licence multipliers
+  travel_json TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE categories (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  slug TEXT NOT NULL UNIQUE,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE series (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
+  blurb TEXT, year INTEGER, sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE photos (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  series_id INTEGER REFERENCES series(id) ON DELETE SET NULL,
+  file TEXT NOT NULL,                           -- stored basename, e.g. 8f3a....jpg
+  width INTEGER NOT NULL, height INTEGER NOT NULL,
+  aspect_ratio REAL NOT NULL,                   -- width / height
+  lock_crop INTEGER NOT NULL DEFAULT 0,
+  hero INTEGER NOT NULL DEFAULT 0,              -- shown on Work page
+  alt TEXT, caption TEXT, notes TEXT,
+  location TEXT, year INTEGER,
+  exif_json TEXT NOT NULL DEFAULT '{}',         -- body, lens, focal, aperture, shutter, iso, wb
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE photo_categories (
+  photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+  category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  PRIMARY KEY (photo_id, category_id)
+);
+CREATE INDEX idx_pc_category ON photo_categories(category_id);
+
+CREATE TABLE gear_items (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('body','lens','teleconverter','light','other')),
+  name TEXT NOT NULL, brand TEXT,
+  data_json TEXT NOT NULL DEFAULT '{}'          -- ibis, sensor, focal range, max aperture, af_limit_f, tc compat...
+);
+
+CREATE TABLE shoot_plans (
+  id INTEGER PRIMARY KEY,
+  mode TEXT NOT NULL, title TEXT NOT NULL,
+  input_json TEXT NOT NULL, output_md TEXT NOT NULL,
+  photo_ids_json TEXT NOT NULL DEFAULT '[]',    -- attached reference photos
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE inquiries (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT,
+  shoot_type TEXT NOT NULL, event_date TEXT, location TEXT,
+  deliverables TEXT, budget TEXT, message TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','replied','booked')),
+  admin_notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE admin (            -- single row
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  email TEXT NOT NULL, password_hash TEXT NOT NULL
+);
+```
+
+Migrations are plain numbered `.sql` files in `server/migrations/`, applied in order at boot and recorded in a `schema_migrations` table. No ORM.
+
+Mapping from the prototype: the old single `category` string becomes rows in `photo_categories`, and old `categories[]` arrays map straight across. Seed data in `js/seed.js` becomes `server/seed.js` (see section 8).
+
+## 5. Folder layout (target)
+
+```
+/
+  CLAUDE.md                 this file
+  package.json
+  .env.example
+  server/
+    index.js                app wiring, middleware, static, listen
+    config.js               env parsing (zod); fails fast on bad config
+    db.js                   better-sqlite3 handle, migrations runner
+    migrations/001_init.sql
+    seed.js                 optional demo content (npm run seed)
+    auth.js                 login, logout, requireAdmin, csrf
+    images.js               sharp pipeline
+    routes/
+      public.js             site, categories, photos, series, gear, inquiries (POST)
+      admin.js              CRUD, uploads, inquiry status, plans
+    mail.js                 optional notifications
+  public/                   existing front end (moved from js/, css/, index.html)
+    index.html
+    css/styles.css
+    js/ (main, gallery, studio, assistant-*, engine, ...)
+    fonts/
+  data/                     RUNTIME ONLY, gitignored
+    portfolio.db
+    uploads/                originals (never served directly)
+    media/                  derivatives served at /media/...
+  test/
+  deploy/
+    Caddyfile
+    portfolio.service
+    backup.sh
+```
+
+## 6. API
+
+JSON everywhere. All `/api/admin/*` routes require an authenticated admin session and a CSRF header. Validate everything with zod; return `{ error: "message" }` with a proper status code on failure.
+
+**Public (no auth)**
+- `GET  /api/site`: name, tagline, social links, rates, currency (never the admin email or hash)
+- `GET  /api/categories`: only categories that contain at least one photo, in `sort_order`, with `count` and a `lead_photo_id`
+- `GET  /api/photos?category=<slug>&series=<slug>&tag=<t>`: photos with a `categories: []` array, derivative URLs and EXIF
+- `GET  /api/series`, `GET /api/gear`
+- `POST /api/inquiries`: validated booking form; rate-limited (5/hour/IP); honeypot field; stores with status `new`
+
+**Admin**
+- `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/me`
+- `POST /api/admin/photos`: multipart; body is `files[]`, `categoryIds[]` and optional `newCategories[]`, `seriesId` and `titles[]`. Every file in the batch gets the same categories. Creates missing categories.
+- `PATCH /api/admin/photos/:id`: title, alt, caption, `categoryIds[]`, `lockCrop`, `hero`, `exif`, tags...
+- `DELETE /api/admin/photos/:id`: removes the DB row and its files
+- `POST /api/admin/photos/reorder`
+- CRUD for `/api/admin/categories`, `/series`, `/gear`
+- `PUT /api/admin/site`
+- `GET /api/admin/inquiries`, `PATCH /api/admin/inquiries/:id` (status `new|replied|booked`, `admin_notes`)
+- `GET/POST/DELETE /api/admin/plans`
+- `GET /api/admin/export`: the whole DB as JSON (backup convenience)
+
+## 7. Image pipeline
+
+On upload (`server/images.js`):
+1. Accept only `image/jpeg`, `image/png`, `image/webp`, `image/avif`, `image/heic` (check magic bytes, not just the extension). Max 25 MB per file and 40 files per batch.
+2. Save the original to `data/uploads/<uuid>.<ext>`. This is never served.
+3. Read width, height and EXIF with `sharp` or `exifr`. Pre-fill `exif_json` (body, lens, focal length, aperture, shutter, ISO) and `aspect_ratio`.
+4. Generate derivatives into `data/media/`: widths 480, 960, 1600, 2400, as WebP, plus a JPEG fallback at 1600. Do not upscale. **Do not crop or pad: output keeps the original aspect ratio.**
+5. Strip GPS and other private EXIF from every derivative. Never expose raw GPS.
+6. Use `Cache-Control: public, max-age=31536000, immutable` on `/media` (filenames are content-unique).
+7. Front end uses `srcset` and `sizes`; panels use ~900px, the lightbox uses 2400px.
+
+## 8. Porting plan from the prototype
+
+The prototype talks to a hosted store through `store.js` and a `claude.*` runtime. Replace only that layer.
+
+| Prototype file | What to do |
+|---|---|
+| `js/store.js` | Rewrite against `fetch('/api/...')`. Keep the same exported shape (`state`, `categories()`, `photoCats()`, `getPhoto()`, ...) so the views barely change. |
+| `js/engine.js` | **Keep as-is.** It is pure, with no DOM and no network: shoot planner, gear check, captions, quote. Move the unit tests to `test/engine.test.js`. |
+| `js/assistant-*.js` | Keep. Replace the "Ask Claude" button (a prototype-only capability) with a plain "Copy as prompt" button, or remove it. No API keys in the browser. |
+| `js/util.js` `saveFile` | Keep the browser download path (Blob + anchor). Drop the capability branch. |
+| `js/studio.js` | Keep UI. Swap storage calls for admin API calls. Studio is gated by `GET /api/admin/me`, not a role flag. Add a login screen. |
+| `js/gallery.js` | Keep. Panels view, category view, lightbox, EXIF toggle. Filtering already uses `photoCats(p).includes(cat)`. |
+| `js/inquire.js` | Keep validation (shared rules); submit via `POST /api/inquiries`; server re-validates. |
+| `js/art.js`, `js/seed.js` | Demo placeholders only. Use them for `npm run seed` and for an empty-state preview. Real photos replace them. |
+
+Because the server validates everything again, never trust client validation.
+
+## 9. Security checklist
+
+- Hash admin password with argon2id. First-run admin is created by `npm run create-admin` (prompts for email and password), never from a default.
+- `SESSION_SECRET`, SMTP creds and similar live in `.env` (gitignored). `.env.example` is committed with placeholders.
+- Cookies: `httpOnly`, `secure` in production, `sameSite=lax`. Set `trust proxy` correctly behind Caddy.
+- Login rate limit (e.g. 5 per 15 min per IP) and a small constant-time delay on failure.
+- CSRF token required on every admin POST/PATCH/PUT/DELETE.
+- `helmet` with a CSP that allows only self for scripts, styles, images and fonts (plus any explicitly chosen analytics).
+- Escape output on the client. The prototype's `h()` helper builds DOM with text nodes; keep using it and never use `innerHTML` with user data. Social URLs must be `https:` only.
+- Parameterised SQL only (better-sqlite3 prepared statements). No string-built queries.
+- Upload handling per section 7; never serve `data/uploads`, and never trust the client filename.
+- Inquiry form: honeypot, rate limit, length caps, and email format validation.
+
+## 10. Build phases (do in order; each ends with a working app and passing tests)
+
+**Phase 1: Skeleton**
+`package.json`, `.env.example`, `server/config.js`, `server/db.js` with migration runner, `001_init.sql`, Express app serving `public/`, `GET /api/health`. Move the prototype front end into `public/`.
+*Done when:* `npm start` serves the prototype pages and `/api/health` returns ok.
+
+**Phase 2: Read API and front-end swap**
+Public GET routes, `server/seed.js`, and a rewritten `public/js/store.js`.
+*Done when:* Work, Galleries (panels, category view, lightbox, EXIF toggle) and Gear & Rates render from SQLite.
+
+**Phase 3: Admin and uploads**
+Auth, CSRF, login screen, admin photo upload with multi-category tagging, image pipeline, edit/delete, categories CRUD, site and rates editing.
+*Done when:* uploading 3 photos with 2 categories each makes each photo appear under both category tabs, original aspect ratios are intact, and GPS is absent from served files.
+
+**Phase 4: Inquiries**
+Booking form to DB, status workflow in Studio (new, replied, booked), optional email notification, admin notes.
+*Done when:* a submitted inquiry appears in Studio and its status can be changed and persists.
+
+**Phase 5: Assistant persistence**
+Saved shoot plans in DB, Markdown/JSON export, attach reference photos, "Quote from inquiry" button.
+*Done when:* a plan saved on one device is listed on another admin session.
+
+**Phase 6: Hardening and polish**
+Self-hosted fonts, `srcset`, full-bleed gallery banner gap fix, 404/error pages, sitemap.xml, robots.txt, Open Graph tags per category, Lighthouse pass (aim for 90+ on performance and accessibility).
+
+**Phase 7: Deploy**
+See section 11.
+
+Work one phase at a time. After each phase: run tests, run the app, commit with a clear message.
+
+## 11. Deployment: DigitalOcean
+
+**Target:** one Droplet (Ubuntu 24.04 LTS, 1 vCPU / 1-2 GB RAM is enough to start), plus an optional Block Storage Volume mounted at `/var/lib/portfolio` for the DB and photos if the library will grow.
+
+SQLite needs a single writer, so **run exactly one app instance** (no horizontal scaling and no App Platform with ephemeral disk).
+
+1. Create the Droplet; add your SSH key; enable the DO firewall to allow only 22, 80 and 443.
+2. Create a non-root user; install Node 22 (NodeSource or `nvm`) and Caddy.
+3. Point a domain's A record at the Droplet IP.
+4. Deploy the code to `/opt/portfolio` (git clone or rsync); `npm ci --omit=dev`.
+5. Create `/opt/portfolio/.env` (`NODE_ENV=production`, `PORT=3000`, `SESSION_SECRET`, `DATA_DIR=/var/lib/portfolio`, `PUBLIC_URL=https://yourdomain`, SMTP vars if used).
+6. Run `npm run migrate && npm run create-admin`.
+7. `deploy/portfolio.service` runs `node server/index.js` as a dedicated user with `Restart=always`; enable with `systemctl enable --now portfolio`.
+8. `deploy/Caddyfile`: reverse-proxy the domain to `127.0.0.1:3000`, with gzip/zstd. Caddy handles Let's Encrypt automatically.
+9. **Backups:** nightly `deploy/backup.sh` running `sqlite3 portfolio.db ".backup '/backups/portfolio-YYYYMMDD.db'"` plus an rsync/rclone of `uploads/` to DO Spaces or another off-box location. Keep 14 days. Enable DO Droplet backups too. Test a restore once before launch.
+10. Deploy updates: `git pull && npm ci --omit=dev && npm run migrate && systemctl restart portfolio`.
+
+Launch checklist:
+- [ ] Real studio name, email, rates and gear entered in Studio
+- [ ] Real photos uploaded and categorised; alt text on all
+- [ ] Admin password strong, unique; `.env` permissions `600`
+- [ ] HTTPS working; HTTP redirects to HTTPS
+- [ ] Inquiry form tested end to end (and email arrives, if enabled)
+- [ ] Backup and restore tested
+- [ ] Lighthouse and keyboard-only pass on Work, Galleries and Inquire
+
+## 12. Commands (to create in package.json)
+
+```
+npm run dev            # node --watch server/index.js
+npm start              # production start
+npm run migrate        # apply SQL migrations
+npm run seed           # load demo content (dev only)
+npm run create-admin   # prompt for admin email and password
+npm test               # node --test
+```
+
+## 13. Conventions
+
+- ES modules, `async/await`, no semicolon-free debates: follow the existing code style (single quotes, 2-space indent, semicolons).
+- Small files with one job. Pure logic (engine, validation, quote math) stays free of DOM and DB so it can be unit tested.
+- Never hard-delete uploaded originals on photo delete without also deleting derivatives; use a single `removePhotoFiles(photo)` helper.
+- Every route has at least one test (happy path and one rejection).
+- Commit small and often. One phase per branch if using Git.
+- Do not invent photographer content (bio, prices, testimonials). Leave clearly marked placeholders for the owner to fill.
+
+## 14. Open questions for the owner
+
+Ask before building the affected parts:
+1. Currency and real rate card (the prototype uses placeholder USD figures).
+2. Which niches to feature first, and the starting category list (Wildlife, Portraits, Editorial, Commercial, Landscape are placeholders).
+3. Real contact email and whether inquiries should also be emailed (needs SMTP, e.g. a Gmail app password or a transactional provider).
+4. Domain name.
+5. Client proofing galleries or print sales later? If so, they are a Phase 8+ feature and not part of this scope.
+6. Custom domain email, analytics (privacy-friendly such as Plausible is preferred), and a cookie notice.
