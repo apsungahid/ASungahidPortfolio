@@ -45,3 +45,11 @@ export function photoImg(p, { sizes = '100vw', cls = '', alt, eager = false } = 
 
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+// "f/5.6 · 1/2000s · ISO 3200" from a photo's EXIF, or '' when none of them is known.
+export function exposure(x = {}) {
+  const ap = x.aperture != null && x.aperture !== '' ? (String(x.aperture).startsWith('f/') ? x.aperture : 'f/' + x.aperture) : '';
+  const sh = x.shutter ? String(x.shutter).replace(/\s*s$/, '') + 's' : '';
+  const iso = x.iso ? 'ISO ' + String(x.iso).replace(/^ISO\s*/i, '') : '';
+  return [ap, sh, iso].filter(Boolean).join(' · ');
+}

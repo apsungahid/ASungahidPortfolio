@@ -53,6 +53,7 @@ async function route() {
   let section = '';
   const hit = ROUTES.map(([re, view, sec]) => [path.match(re), view, sec]).find(([m]) => m);
   document.body.classList.toggle('is-home', !!hit && hit[2] === 'home');
+  document.body.classList.toggle('is-over', !!hit && (hit[2] === 'home' || hit[2] === 'gallery'));
   document.querySelectorAll('.nav a').forEach(a => {
     if (hit && a.dataset.sec === hit[2]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
