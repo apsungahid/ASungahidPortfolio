@@ -23,7 +23,7 @@ npm install --ignore-scripts  # Windows without Visual Studio build tools: the p
 copy .env.example .env        # then set SESSION_SECRET (the file says how to generate one)
 npm run create-admin          # your email + a password of 12+ characters
 npm start                     # http://localhost:3000 ; admin at http://localhost:3000/admin
-npm test                      # expect 65 passing
+npm test                      # expect 67 passing
 ```
 
 - `npm start` rather than `npm run dev`: watch mode restarts the server whenever a file changes.
@@ -42,6 +42,8 @@ npm test                      # expect 65 passing
 | `/awards` | Awards, exhibitions, publications and features by year |
 | `/about`, `/contact` | Edited in the admin; shown in the menu once saved |
 | `/admin` | Sign in, then: Home slideshow, Albums, Photos, Categories, Stories, Awards & features, About & Contact, Site details |
+
+Each page address has its own title, description and link preview (photo) when shared; `/sitemap.xml` and `/robots.txt` are generated. Fonts are self-hosted.
 
 The menu only shows Stories, Awards, About and Contact once they have content. The footer has a
 small "Admin" link.
@@ -74,8 +76,7 @@ DATA_DIR=data/sample PORT=3011 npm start                      # bash
 ## To do
 
 1. **Real content:** sign in at `/admin` and add the real photos, albums, slideshow, About, Contact (the contact details are still demo ones) and site name.
-2. **Polish (Phase 6):** self-hosted fonts, link previews when shared, `sitemap.xml` and `robots.txt`, a speed and accessibility check.
-3. **Go online (Phase 7):** a domain name, a DigitalOcean Droplet with Caddy (HTTPS) and systemd, its own `SESSION_SECRET`, nightly backups and a restore test. See `CLAUDE.md` section 11.
+2. **Go online (Phase 7):** a domain name, a DigitalOcean Droplet with Caddy (HTTPS) and systemd, its own `SESSION_SECRET`, nightly backups and a restore test. See `CLAUDE.md` section 11.
 
 ### Questions for the owner
 1. Domain name.

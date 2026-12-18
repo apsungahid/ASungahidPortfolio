@@ -22,7 +22,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* header */
 .top { position: sticky; top: 0; z-index: 40; height: var(--top); display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 0 var(--gut); background: rgba(18, 16, 13, .94); border-bottom: 1px solid var(--line); backdrop-filter: blur(6px); }
-.brand { font: italic 400 clamp(1.3rem, 2.6vw, 1.7rem)/1 var(--display); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand { font: italic 400 clamp(1.3rem, 2.6vw, 1.7rem)/1 var(--display); padding: 10px 0; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav { display: flex; gap: clamp(14px, 3vw, 34px); }
 .nav a { text-decoration: none; font: 500 .78rem var(--body); letter-spacing: .16em; text-transform: uppercase; color: var(--mute); padding: 6px 0; border-bottom: 2px solid transparent; }
 .nav a:hover { color: var(--ink); }
@@ -35,13 +35,14 @@ body.is-home .foot { display: none; }
 
 /* buttons */
 .btn, .outline { display: inline-block; text-decoration: none; font: 600 .8rem var(--body); letter-spacing: .14em; text-transform: uppercase; padding: 13px 26px; border-radius: 2px; }
-.btn { background: var(--accent); color: #fff; border: 1px solid var(--accent); } .btn:hover { background: #ff5a3e; }
+.btn { background: #d63a22; color: #fff; border: 1px solid #d63a22; } .btn:hover { background: #c33119; border-color: #c33119; }
 .outline { border: 1px solid rgba(255, 255, 255, .7); color: #fff; } .outline:hover { background: rgba(255, 255, 255, .12); }
 
-/* dots, shared by home and gallery */
-.dots { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-.dots button { width: 11px; height: 11px; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .7); background: transparent; }
-.dots button[aria-current='true'] { background: var(--amber); border-color: var(--amber); }
+/* slideshow dots: small to the eye, 28px to tap */
+.dots { display: flex; flex-wrap: wrap; justify-content: center; }
+.dots button { position: relative; width: 28px; height: 28px; padding: 0; border: 0; background: none; }
+.dots button::before { content: ''; position: absolute; left: 8px; top: 8px; width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .7); box-sizing: border-box; }
+.dots button[aria-current='true']::before { background: var(--amber); border-color: var(--amber); }
 
 /* home slideshow */
 .home { position: relative; height: 100vh; height: 100svh; min-height: 480px; overflow: hidden; background: #000; }
@@ -56,7 +57,8 @@ body.is-home .foot { display: none; }
 .home-text h1 { font: 400 clamp(2.8rem, 9vw, 6.5rem)/.95 var(--display); }
 .tagline { font-size: clamp(1rem, 2vw, 1.25rem); color: rgba(255, 255, 255, .85); max-width: 40ch; margin-bottom: 8px; }
 .home-bar { position: absolute; left: var(--gut); right: var(--gut); bottom: 28px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.slide-cap { font: 500 .72rem var(--mono); letter-spacing: .1em; text-transform: uppercase; color: rgba(255, 255, 255, .7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-bar .dots { flex-wrap: nowrap; flex-shrink: 0; }
+.slide-cap { min-width: 0; font: 500 .72rem var(--mono); letter-spacing: .1em; text-transform: uppercase; color: rgba(255, 255, 255, .7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Ken Burns: each photo slowly zooms and drifts while it shows (11.8 s covers the 10 s show and the fade out).
    Photos marked "always show the whole photo" (.whole) do not zoom, so nothing is cut off. */
 .slide img:not(.whole) { transform-origin: center; will-change: transform; }
@@ -150,8 +152,8 @@ body.lb-on { overflow: hidden; }
 /* footer and simple pages */
 .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; padding: 24px var(--gut); border-top: 1px solid var(--line); color: var(--mute); font-size: .85rem; }
 .foot-links { display: flex; flex-wrap: wrap; gap: 8px 20px; }
-.foot a { text-decoration: underline; text-underline-offset: 3px; }
-.foot a.foot-admin { text-decoration: none; opacity: .55; } .foot a.foot-admin:hover { opacity: 1; text-decoration: underline; }
+.foot a { display: inline-block; padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; }
+.foot a.foot-admin { text-decoration: none; color: var(--mute); } .foot a.foot-admin:hover { color: var(--ink); text-decoration: underline; }
 .empty-page { max-width: 640px; margin: 0 auto; padding: 14vh var(--gut); display: grid; gap: 16px; justify-items: start; }
 .empty-page h1 { font: 400 clamp(2.4rem, 6vw, 3.6rem)/1 var(--display); }
 .empty-page p { color: var(--mute); }
