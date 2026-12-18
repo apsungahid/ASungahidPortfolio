@@ -295,6 +295,35 @@ export function adminRoutes(db, config) {
     res.json(S.inquiry(inquiryById.get(qid)));
   });
 
+  // ---- saved assistant plans ----
+  const MAX_JSON = 200_000;
+  const smallJson = (label, max) => z.unknown().refine(v => { try { return JSON.stringify(v ?? null).length <= max; } catch { return false; } }, `${label} is too large`);
+  const planCreate = z.object({
+    mode: z.enum(['plan', 'gear', 'cull', 'quote']), title: name(200),
+    inputs: z.record(z.string(), z.unknown()).default({}).refine(v => JSON.stringify(v).length <= 50_000, 'inputs are too large'),
+    markdown: z.string().min(1).max(MAX_JSON), data: smallJson('data', MAX_JSON).default({}),
+    photoIds: ids.max(12).default([])
+  }).strict();
+  const existingPhotoIds = () => new Set(db.prepare('SELECT id FROM photos').pluck().all());
+  const planById = db.prepare('SELECT * FROM shoot_plans WHERE id = ?');
+  r.get('/plans', (req, res) => {
+    const ex = existingPhotoIds();
+    res.json(db.prepare('SELECT * FROM shoot_plans ORDER BY created_at DESC, id DESC').all().map(row => S.plan(row, ex)));
+  });
+  r.post('/plans', (req, res) => {
+    const v = parse(planCreate, req.body ?? {});
+    const ex = existingPhotoIds();
+    const pid = db.prepare(`INSERT INTO shoot_plans (mode, title, input_json, output_md, output_json, photo_ids_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`).run(v.mode, v.title, JSON.stringify(v.inputs), v.markdown, JSON.stringify(v.data ?? {}), JSON.stringify(v.photoIds.filter(x => ex.has(x)))).lastInsertRowid;
+    res.status(201).json(S.plan(planById.get(pid), ex));
+  });
+  r.delete('/plans/:id', (req, res) => {
+    const pid = parse(id, req.params.id);
+    mustExist(planById, pid, 'Plan');
+    db.prepare('DELETE FROM shoot_plans WHERE id = ?').run(pid);
+    res.status(204).end();
+  });
+
   // ---- export: everything except credentials and sessions ----
   r.get('/export', (req, res) => {
     const all = t => db.prepare(`SELECT * FROM ${t}`).all();

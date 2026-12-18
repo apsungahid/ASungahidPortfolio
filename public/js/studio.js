@@ -3,7 +3,7 @@
 import { h, copyText, toast, money, longDate, ratioLabel, saveFile } from './util.js';
 import { state, saveDoc, deleteDoc, saveSite, setInquiryStatus, saveInquiryNotes, uploadPhotos, addCategory, removeCategory, login, logout, exportData, allCategories, photoCats } from './store.js';
 import { media } from './gallery.js';
-import { quoteFromInquiry } from './assistant-ui.js';
+import { quoteFromInquiry, openPlan } from './assistant-ui.js';
 import { draftQuote } from './engine.js';
 import { BUDGETS } from './inquiry-rules.js';
 
@@ -87,9 +87,16 @@ function panelEnq() {
           h('div', { class: 'seg', role: 'group', 'aria-label': 'Status for ' + q.name }, ['new', 'replied', 'booked'].map(s => h('button', { type: 'button', 'aria-pressed': String(q.status === s), onclick: act(async () => { await setInquiryStatus(q.id, s); toast('Marked ' + s); }) }, s)))),
         h('p', { class: 'msg' }, q.message),
         h('dl', { class: 'meta' }, [['Email', q.email], ['Phone', q.phone], ['Location', q.location], ['Backup date', q.altDate && longDate(q.altDate)], ['Hours / images', `${q.hours} h, ${q.images} images`], ['Licence', (S.usage.find(u => u.key === q.usage) || {}).label], ['Travel', (S.travel.find(u => u.key === q.travel) || {}).label], ['Budget', q.budget && ((BUDGETS.find(b => b[0] === q.budget) || [])[1] || q.budget)], ['Rate-card estimate', money(est.total, S.currency)]].filter(r => r[1]).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])),
-        notesBox(q),
+        notesBox(q), savedQuotes(q),
         h('div', { class: 'cta' }, btn('Draft quote with assistant', () => quoteFromInquiry(q), 'btn'), btn('Copy email address', () => copyText(q.email)), h('a', { class: 'btn-s', href: 'mailto:' + encodeURIComponent(q.email) + '?subject=' + encodeURIComponent('Your shoot enquiry' + (q.reference ? ' ' + q.reference : '')) }, 'Reply by email')));
     }) : h('p', { class: 'empty' }, all.length ? 'No enquiries with this status.' : 'No enquiries yet. They appear here when someone sends the form.'));
+}
+
+// Quotes saved from the assistant for this enquiry (quote plans carry its id in their inputs).
+function savedQuotes(q) {
+  const list = state.plans.filter(p => p.mode === 'quote' && String((p.inputs || {}).inquiryId) === String(q.id));
+  if (!list.length) return null;
+  return h('div', { class: 'saved-q' }, h('span', { class: 'k' }, 'Saved quotes'), list.map(p => h('button', { type: 'button', class: 'link', onclick: () => openPlan(p) }, `${p.title} (${String(p.updatedAt || '').slice(0, 10)})`)));
 }
 
 // Private notes on an enquiry. Saved on demand so typing is never interrupted by a repaint.

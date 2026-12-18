@@ -82,7 +82,7 @@ function useSample(key) { state[key] = clone(SAMPLE[key]); state.usingSample[key
 
 async function loadPublic() {
   const [site, cats, series, photos, gear] = await Promise.all(['/site', '/categories', '/series', '/photos', '/gear'].map(p => api(p)));
-  state.categoryList = []; state.inquiries = [];
+  state.categoryList = []; state.inquiries = []; state.plans = localPlans();
   applySite(site, cats);
   if (photos.length) { state.photos = photos.map(toPhoto); state.usingSample.photos = false; } else useSample('photos');
   // Series only make sense with their photos: if photos are sample, series are too.
@@ -124,8 +124,9 @@ async function adminApi(path, { method = 'GET', body, form } = {}) {
 }
 
 async function loadAdmin() {
-  const [photos, cats, series, gear, site, inquiries] = await Promise.all(['/photos', '/categories', '/series', '/gear', '/site', '/inquiries'].map(p => adminApi(p)));
+  const [photos, cats, series, gear, site, inquiries, plans] = await Promise.all(['/photos', '/categories', '/series', '/gear', '/site', '/inquiries', '/plans'].map(p => adminApi(p)));
   state.categoryList = cats;
+  state.plans = plans.map(toPlan);
   state.inquiries = inquiries.map(q => ({ ...q, id: String(q.id) }));
   applySite(site, cats);
   if (photos.length) { state.photos = photos.map(toPhoto); state.usingSample.photos = false; } else useSample('photos');
@@ -257,11 +258,28 @@ export async function submitInquiry(values) {
   }
 }
 
-// ---- saved assistant plans: this browser for now; the database for the photographer in phase 5 ----
+// ---- saved assistant plans: the database when signed in, this browser otherwise ----
+const LOCAL_PLANS = 'pf.plans.v1';
+export const localPlans = () => lsGet(LOCAL_PLANS, []);
+const toPlan = p => ({ id: String(p.id), title: p.title, mode: p.mode, inputs: p.inputs || {}, markdown: p.markdown, data: p.data || {}, refs: (p.photoIds || []).map(String), updatedAt: p.updatedAt, inDb: true });
+
+async function postPlan(plan) {
+  const photoIds = (plan.refs || []).filter(isDbId).map(Number).slice(0, 12);
+  return adminApi('/plans', { method: 'POST', body: { mode: plan.mode, title: String(plan.title || 'Untitled plan').slice(0, 200), inputs: plan.inputs || {}, markdown: plan.markdown, data: plan.data ?? {}, photoIds } });
+}
+
 export async function savePlan(plan) {
+  if (state.role === 'admin') { const saved = toPlan(await postPlan(plan)); await refresh(); return saved; }
   const p = { ...plan, id: plan.id || uid('plan'), updatedAt: new Date().toISOString() };
-  const list = [p, ...state.plans.filter(x => x.id !== p.id)].slice(0, 30); state.plans = list; lsSet('pf.plans.v1', list); emit(); return p;
+  const list = [p, ...localPlans().filter(x => x.id !== p.id)].slice(0, 30); state.plans = list; lsSet(LOCAL_PLANS, list); emit(); return p;
 }
 export async function deletePlan(id) {
-  state.plans = state.plans.filter(x => x.id !== id); lsSet('pf.plans.v1', state.plans); emit();
+  if (state.role === 'admin' && isDbId(id)) { await adminApi('/plans/' + id, { method: 'DELETE' }); await refresh(); return; }
+  state.plans = localPlans().filter(x => x.id !== id); lsSet(LOCAL_PLANS, state.plans); emit();
+}
+// Moves plans saved in this browser (before signing in) into the database, then clears them here.
+export async function importLocalPlans() {
+  const list = localPlans(); let moved = 0;
+  for (const p of [...list].reverse()) { if (p.markdown) { await postPlan(p); moved++; } }
+  lsSet(LOCAL_PLANS, []); await refresh(); return moved;
 }

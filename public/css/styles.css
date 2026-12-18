@@ -277,3 +277,6 @@ body.as-open #assistant { transform: none; visibility: visible; }
    error clears on blur (the jump made the next click land on the wrong spot). */
 .inq .err, .inq .err:empty { display: block; min-height: 1.35em; margin-top: 2px; }
 .inq .f { gap: 2px; }
+
+/* Studio: quotes saved for an enquiry */
+.saved-q { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin: 6px 0 10px; }

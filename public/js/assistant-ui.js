@@ -1,7 +1,7 @@
 // Assistant drawer: mode tabs, input forms, live output, save and export.
 // Reads portfolio data only through the store; never touches gallery rendering.
-import { h, $, debounce, copyText, saveFile, toast, slug, cap, today, ratioLabel } from './util.js';
-import { state, onChange, getPhoto, savePlan, deletePlan } from './store.js';
+import { h, $, debounce, copyText, saveFile, toast, slug, today, ratioLabel } from './util.js';
+import { state, onChange, getPhoto, savePlan, deletePlan, localPlans, importLocalPlans } from './store.js';
 import { A, onAssistant, setOpen, setMode, setInput, setInputs, toggleCtx, clearCtx } from './assistant-state.js';
 import * as E from './engine.js';
 
@@ -70,7 +70,7 @@ function effective(mode) {
   return inp;
 }
 
-let root, formEl, outEl, ctxEl, actEl, tabsEl, savedEl, cur = null, sampleCap = null, aiBox = null;
+let root, formEl, outEl, ctxEl, actEl, tabsEl, savedEl, cur = null;
 
 function buildField(mode, f, inp) {
   const id = `as-${mode}-${f.k}`, v = inp[f.k];
@@ -159,7 +159,6 @@ function outQuote() {
 const renderOutput = () => {
   const keepScroll = $('#as-scroll') ? $('#as-scroll').scrollTop : 0;
   outEl.replaceChildren({ plan: outPlan, gear: outGear, cull: outCull, quote: outQuote }[A.mode]());
-  if (aiBox) outEl.append(aiBox);
   renderActions(); if ($('#as-scroll')) $('#as-scroll').scrollTop = keepScroll;
 };
 const renderOutputSoon = debounce(renderOutput, 140);
@@ -187,32 +186,31 @@ const PROMPTS = {
   cull: 'Rewrite the alt text and caption for each photo so they read naturally. Alt text must stay under 125 characters. Use only facts present in the text. Do not invent what the image shows. Return a plain list, one block per photo.',
   quote: 'Tighten the four follow-up emails so they are warm and brief. Keep every date, number and name exactly as given. Return the four emails, each with a Subject line.'
 };
-async function refine() {
-  if (!cur || !sampleCap) return;
-  aiBox = h('section', { class: 'ai' }, h('h4', {}, 'Claude’s revision'), h('p', { class: 'note' }, 'Thinking…')); outEl.append(aiBox);
-  try {
-    const res = await sampleCap(PROMPTS[A.mode] + '\n\n---\n' + cur.markdown.slice(0, 9000), { cache: false });
-    aiBox.replaceChildren(h('h4', {}, 'Claude’s revision'), h('pre', { class: 'scope' }, res.text), copyBtn(res.text));
-  } catch (e) { aiBox.replaceChildren(h('h4', {}, 'Claude’s revision'), h('p', { class: 'note' }, e && e.code === 'rate_limited' ? 'Too many requests. Wait a moment and try again.' : 'Claude is not available in this view.')); }
-}
+// Plain text a photographer can paste into any AI chat. No keys or network calls from the browser.
+const asPrompt = () => `${PROMPTS[A.mode]}\n\n---\n${exportMd().slice(0, 12000)}`;
 
 function renderActions() {
   const dis = !cur;
   actEl.replaceChildren(
-    h('button', { type: 'button', class: 'btn', disabled: dis, onclick: async () => { try { await savePlan({ title: cur.title, mode: A.mode, inputs: effective(A.mode), markdown: cur.markdown, data: cur.data, refs: A.ctx }); toast(state.role === 'admin' ? 'Saved to your plans' : 'Saved in this browser'); } catch { toast('Could not save. Try again.'); } } }, 'Save'),
+    h('button', { type: 'button', class: 'btn', disabled: dis, onclick: async () => { try { await savePlan({ title: cur.title, mode: A.mode, inputs: effective(A.mode), markdown: exportMd(), data: cur.data, refs: A.ctx }); toast(state.role === 'admin' ? 'Saved to your plans' : 'Saved in this browser'); } catch (e) { toast((e && e.message) || 'Could not save. Try again.'); } } }, 'Save'),
     h('button', { type: 'button', class: 'btn-s', disabled: dis, onclick: () => copyText(exportMd()) }, 'Copy Markdown'),
     h('button', { type: 'button', class: 'btn-s', disabled: dis, onclick: () => saveFile(`${slug(cur.title) || 'plan'}.md`, exportMd()) }, 'Export .md'),
     h('button', { type: 'button', class: 'btn-s', disabled: dis, onclick: () => saveFile(`${slug(cur.title) || 'plan'}.json`, exportJson()) }, 'Export .json'),
-    sampleCap ? h('button', { type: 'button', class: 'btn-s', disabled: dis, onclick: refine }, 'Ask Claude') : '');
+    h('button', { type: 'button', class: 'btn-s', disabled: dis, title: 'Copies an instruction plus this output, ready to paste into an AI chat', onclick: () => copyText(asPrompt()) }, 'Copy as prompt'));
 }
 
+function openPlan(p) { A.ctx = (p.refs || []).filter(id => getPhoto(id)); setInputs(p.mode, p.inputs || {}, true); setMode(p.mode); }
 function renderSaved() {
-  const plans = state.plans;
-  savedEl.replaceChildren(h('details', {}, h('summary', {}, `Saved plans (${plans.length})`),
-    plans.length ? h('ul', { class: 'saved' }, plans.map(p => h('li', {}, h('div', {}, h('b', {}, p.title), h('span', {}, `${(MODES.find(m => m.id === p.mode) || {}).tab || p.mode} · ${String(p.updatedAt || '').slice(0, 10)}`)),
-      h('button', { type: 'button', class: 'btn-s', onclick: () => { A.ctx = p.refs || A.ctx; setInputs(p.mode, p.inputs || {}, true); setMode(p.mode); } }, 'Open'),
-      h('button', { type: 'button', class: 'btn-s', onclick: () => deletePlan(p.id) }, 'Delete')))) : h('p', { class: 'note' }, state.role === 'admin' ? 'Plans you save are kept in your database.' : 'Plans you save are kept in this browser only.')));
+  const plans = state.plans, admin = state.role === 'admin', local = admin ? localPlans() : [];
+  savedEl.replaceChildren(h('details', { open: local.length ? true : null }, h('summary', {}, `Saved plans (${plans.length})`),
+    local.length ? h('div', { class: 'banner' }, h('p', {}, `${local.length} plan${local.length > 1 ? 's were' : ' was'} saved in this browser before you signed in.`),
+      h('button', { type: 'button', class: 'btn-s', onclick: async () => { try { const n = await importLocalPlans(); toast(`Moved ${n} plan${n === 1 ? '' : 's'} to your account`); } catch (e) { toast((e && e.message) || 'Could not move the plans.'); } } }, 'Move to my account')) : null,
+    plans.length ? h('ul', { class: 'saved' }, plans.map(p => h('li', {}, h('div', {}, h('b', {}, p.title), h('span', {}, `${(MODES.find(m => m.id === p.mode) || {}).tab || p.mode} · ${String(p.updatedAt || '').slice(0, 10)}${p.refs && p.refs.length ? ` · ${p.refs.length} reference photo${p.refs.length > 1 ? 's' : ''}` : ''}`)),
+      h('button', { type: 'button', class: 'btn-s', onclick: () => openPlan(p) }, 'Open'),
+      h('button', { type: 'button', class: 'btn-s', onclick: () => saveFile(`${slug(p.title) || 'plan'}.md`, p.markdown || '') }, '.md'),
+      h('button', { type: 'button', class: 'btn-s', 'aria-label': 'Delete ' + p.title, onclick: async () => { try { await deletePlan(p.id); toast('Deleted'); } catch (e) { toast((e && e.message) || 'Could not delete.'); } } }, 'Delete')))) : h('p', { class: 'note' }, admin ? 'Plans you save are kept in your database and appear on every device you sign in from.' : 'Plans you save are kept in this browser only.')));
 }
+export { openPlan };
 
 function renderTabs() {
   tabsEl.replaceChildren(...MODES.map(m => h('button', { type: 'button', role: 'tab', id: 'tab-' + m.id, 'aria-selected': String(A.mode === m.id), title: m.full, onclick: () => setMode(m.id) }, m.tab)));
@@ -236,16 +234,15 @@ export function mountAssistant(el) {
   renderTabs(); renderCtx(); buildForm(); renderOutput(); renderSaved(); applyOpen();
   onAssistant(kind => {
     if (kind === 'open') return applyOpen();
-    if (kind === 'mode') { renderTabs(); aiBox = null; buildForm(); renderOutput(); return; }
+    if (kind === 'mode') { renderTabs(); buildForm(); renderOutput(); return; }
     if (kind === 'ctx') { renderCtx(); renderOutput(); return; }
     if (kind === 'form') { renderTabs(); buildForm(); renderCtx(); renderOutput(); return; }
     applyVisibility(A.mode); renderOutputSoon();
   });
   onChange(() => {
-    const s = JSON.stringify([state.gear.map(g => g.id + g.name), state.site.rates, state.site.usage, state.site.travel, state.role, state.inquiries.length]);
+    const s = JSON.stringify([state.gear.map(g => g.id + g.name), state.site.rates, state.site.usage, state.site.travel, state.role, state.inquiries.map(q => q.id)]);
     if (s !== sig) { sig = s; if (!root.contains(document.activeElement) || !formEl.contains(document.activeElement)) buildForm(); }
     renderCtx(); renderSaved(); renderOutputSoon();
   });
-  cap('sample').then(s => { sampleCap = s; renderActions(); });
 }
 export function openAssistant(mode) { if (mode) setMode(mode); setOpen(true); }

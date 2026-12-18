@@ -55,12 +55,6 @@ export async function copyText(text, quiet) {
   } catch { return false; }
 }
 
-const caps = {};
-export function cap(name) {
-  if (!caps[name]) caps[name] = (window.claude && window.claude.use ? window.claude.use(name) : Promise.resolve(null)).catch(() => null);
-  return caps[name];
-}
-
 // Downloads text as a file through a Blob and a temporary link.
 export function saveFile(filename, text) {
   const type = /\.json$/i.test(filename) ? 'application/json' : /\.md$/i.test(filename) ? 'text/markdown' : 'text/plain';

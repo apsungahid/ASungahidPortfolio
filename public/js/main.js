@@ -2,10 +2,10 @@
 import { $, h, socialLinks } from './util.js';
 import { state, init, onChange } from './store.js';
 import { mountAssistant, openAssistant } from './assistant-ui.js';
-import { A, setOpen, exportState, importState } from './assistant-state.js';
+import { A, setOpen } from './assistant-state.js';
 import { renderWork, renderGalleries, setNavigate, closeLightbox } from './gallery.js';
 import { renderGear } from './gear.js';
-import { renderInquire, inquiryDraft } from './inquire.js';
+import { renderInquire } from './inquire.js';
 import { renderStudio, studioBusy } from './studio.js';
 
 const VIEWS = { work: renderWork, galleries: renderGalleries, 'gear-rates': renderGear, inquire: renderInquire, studio: renderStudio };
@@ -38,7 +38,7 @@ function route() {
   sig = signature(); paint();
   if (changed) { const v = view(); v.focus({ preventScroll: true }); }
 }
-const signature = () => JSON.stringify([state.site, state.series, state.photos.map(p => [p.id, p.title, p.lockCrop, p.aspectRatio, p.assetId, p.category, p.hero, p.tags, p.exif]), state.gear, state.role, state.usingSample, state.inquiries, cur === 'studio' ? state.plans.length : 0, state.assets, state.dbReady, state.loaded]);
+const signature = () => JSON.stringify([state.site, state.series, state.photos.map(p => [p.id, p.title, p.lockCrop, p.aspectRatio, p.assetId, p.category, p.hero, p.tags, p.exif]), state.gear, state.role, state.usingSample, state.inquiries, cur === 'studio' ? state.plans.length : 0, state.dbReady, state.loaded]);
 
 function boot() {
   mountAssistant($('#assistant'));
@@ -56,7 +56,4 @@ function boot() {
   route(); init();
 }
 
-const hot = window.claude && window.claude.hot;
-if (hot && hot.snapshot) hot.snapshot(() => ({ a: exportState(), q: inquiryDraft.v }));
-function start(d) { if (d && d.a) importState(d.a); if (d && d.q) inquiryDraft.v = d.q; boot(); }
-if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+boot();

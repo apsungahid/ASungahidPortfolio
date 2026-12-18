@@ -73,3 +73,13 @@ export const inquiry = row => ({
   hours: row.hours, images: row.images, usage: row.usage, travel: row.travel, budget: row.budget, deliverables: row.deliverables,
   message: row.message, adminNotes: row.admin_notes, createdAt: row.created_at, updatedAt: row.updated_at
 });
+
+// Admin-only: a saved assistant plan. photoIds are limited to photos that still exist.
+export const plan = (row, existing = null) => {
+  const ids = json(row.photo_ids_json, []);
+  return {
+    id: row.id, mode: row.mode, title: row.title, inputs: json(row.input_json, {}), markdown: row.output_md,
+    data: json(row.output_json, {}), photoIds: Array.isArray(ids) ? ids.filter(x => !existing || existing.has(x)) : [],
+    createdAt: row.created_at, updatedAt: row.updated_at || row.created_at
+  };
+};

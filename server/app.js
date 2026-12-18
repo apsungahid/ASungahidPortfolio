@@ -32,6 +32,7 @@ export function createApp({ config, db, mailer = createMailer(config) }) {
     hsts: config.isProd
   }));
 
+  app.use('/api/admin', express.json({ limit: '1mb' })); // saved plans carry Markdown and structured output
   app.use('/api', express.json({ limit: '100kb' }));
 
   app.get('/api/health', (req, res) => {

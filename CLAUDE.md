@@ -349,8 +349,15 @@ npm test               # node --test
   - Admin: `GET /api/admin/inquiries?status=` and `PATCH /api/admin/inquiries/:id` (`status`, `adminNotes`). No delete endpoint (the brief does not list one).
   - Studio cards show the reference, a private Notes box with "Save notes", and a "Reply by email" mailto link.
   - Fixed a prototype bug: when a field error cleared on blur, the form jumped up during the click, so the next click (consent box, Send) could miss. Error lines now reserve their height in `.inq`.
-- Still to do from the porting plan: replace the Assistant's "Ask Claude" button with "Copy as prompt" (Phase 5), and remove the remaining `window.claude` references in `main.js` and `util.cap`.
-- Notes found while porting: the prototype has no engine unit tests yet (write `test/engine.test.js` from scratch). `assistant-ui.js` sets `innerHTML` for the engine's SVG diagram (engine output, not user data; review when touching it). On a 390px phone the top nav overflows and "Inquire" is off-screen; fix in Phase 6. `index.html` `<title>` still says "Photographer portfolio and assistant", and the brand link reads "Ines Calloway" until the script runs.
+- **Phase 5 (done):** saved plans in the DB, reference photos, quote from enquiry, no prototype runtime. Decisions:
+  - Migration `004` adds `output_json` (the engine's structured output, for JSON export) and `updated_at` to `shoot_plans`.
+  - `GET/POST/DELETE /api/admin/plans`. POST always creates a plan (the brief lists no update). Up to 12 `photoIds`; ids of photos that no longer exist are dropped on save and on read. `/api/admin` accepts JSON bodies up to 1 MB (the rest of `/api` stays at 100 KB).
+  - Signed in: plans go to the DB and show on every device. Visitors: plans stay in their browser (`localStorage`), as in the prototype. After signing in, the Assistant offers "Move to my account" for plans saved in that browser.
+  - Saved Markdown includes the reference-photo list. Each saved plan has Open (restores inputs and reference photos), .md and Delete.
+  - Studio enquiry cards list "Saved quotes" (quote plans whose inputs carry that enquiry's id), each opening in the Assistant.
+  - "Ask Claude" is replaced by "Copy as prompt" (instruction + output as plain text). No AI calls or keys in the browser. `util.cap` and the `window.claude` hot-reload code in `main.js` are removed.
+  - `test/engine.test.js` written from scratch (quote math, gear checks, planner, captions); the prototype had no engine tests.
+- Notes found while porting: `assistant-ui.js` sets `innerHTML` for the engine's SVG diagram (engine output, not user data; review when touching it). On a 390px phone the top nav overflows and "Inquire" is off-screen; fix in Phase 6. `index.html` `<title>` still says "Photographer portfolio and assistant", and the brand link reads "Ines Calloway" until the script runs.
 
 ## 15. Open questions for the owner
 
