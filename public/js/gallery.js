@@ -1,12 +1,12 @@
 // Portfolio rendering: Work, Galleries, lightbox. Never crops a frame: every tile keeps
 // the photo's own aspect ratio, and lockCrop frames stay uncropped even in the uniform grid.
-import { h, $, ratioLabel, lsGet, lsSet, pad2, clamp } from './util.js';
+import { h, $, ratioLabel, lsGet, lsSet, pad2 } from './util.js';
 import { state, photoSrc, getSeries, categories, photoCats } from './store.js';
 import { drawArt } from './art.js';
 import { hasCtx, toggleCtx, onAssistant } from './assistant-state.js';
 import { FEATURES } from './features.js';
 
-export const gstate = { cat: 'All', tag: '', series: '', layout: lsGet('pf.layout2', 'carousel'), exif: lsGet('pf.exif', false) };
+export const gstate = { cat: '', tag: '', series: '', exif: lsGet('pf.exif', false) };
 let navigate = () => {};
 export const setNavigate = f => { navigate = f; };
 
@@ -34,7 +34,7 @@ onAssistant(kind => {
 function tile(p, list, i, uniform) {
   const fig = h('figure', { class: 'tile' + (p.lockCrop ? ' locked' : '') + (uniform ? ' uni' : '') });
   const btn = h('button', { type: 'button', class: 'tile-open', 'aria-label': `Open ${p.title}`, onclick: () => openLightbox(list, i) }, h('span', { class: 'mat' }, media(p, uniform ? 520 : 640)));
-  fig.append(btn, attachBtn(p), h('figcaption', {}, h('span', { class: 'fn' }, '▸ ' + frameNo(p, i)), h('span', { class: 'ti' }, p.title), p.lockCrop ? h('span', { class: 'lock', title: 'Crop locked: shown uncropped everywhere' }, 'Crop locked') : null,
+  fig.append(btn, attachBtn(p) || '', h('figcaption', {}, h('span', { class: 'fn' }, '▸ ' + frameNo(p, i)), h('span', { class: 'ti' }, p.title), p.lockCrop ? h('span', { class: 'lock', title: 'Crop locked: shown uncropped everywhere' }, 'Crop locked') : null,
     gstate.exif ? h('span', { class: 'ex' }, exifText(p) || 'No metadata') : null));
   return fig;
 }
@@ -59,105 +59,57 @@ export function renderWork(root) {
   root.replaceChildren(...frag);
 }
 
-// ---------- Carousel ----------
-function slide(p, list, i) {
-  const f = h('figure', { class: 'slide' + (p.lockCrop ? ' locked' : '') });
-  f.style.setProperty('--r', String(p.aspectRatio || 1.5));
-  const s = getSeries(p.series);
-  f.append(h('p', { class: 'slide-k' }, [s && s.title, p.location].filter(Boolean).join(' · ') || photoCats(p).join(' / ')),
-    h('div', { class: 'mat-wrap' }, h('button', { type: 'button', class: 'tile-open', 'aria-label': `Open ${p.title}`, onclick: () => openLightbox(list, i) }, media(p, 900)), attachBtn(p)),
-    h('figcaption', {}, h('span', { class: 'fn' }, '▸ ' + frameNo(p, i)), h('span', { class: 'ti' }, p.title), p.lockCrop ? h('span', { class: 'lock', title: 'Crop locked: shown uncropped everywhere' }, 'Crop locked') : null, gstate.exif ? h('span', { class: 'ex' }, exifText(p) || 'No metadata') : null));
-  return f;
+// ---------- Category covers: the entry view, one cover card per category ----------
+// Covers may fill their card (object-fit: cover), except crop-locked frames, which stay whole.
+function coverCard(label, ps, onclick) {
+  const lead = ps.find(p => !p.lockCrop) || ps[0], n = `${ps.length} photograph${ps.length === 1 ? '' : 's'}`;
+  return h('button', { type: 'button', class: 'cv', onclick, 'aria-label': `${label}, ${n}` },
+    h('span', { class: 'cv-img' + (lead && lead.lockCrop ? ' contain' : ''), 'aria-hidden': 'true' }, lead ? media(lead, 700, '') : null),
+    h('span', { class: 'cv-txt' }, h('span', { class: 'cv-t' }, label), h('span', { class: 'cv-n' }, n)));
+}
+function covers(all, setCat) {
+  const cats = categories();
+  return h('section', { class: 'covers' },
+    h('div', { class: 'sec-h' }, h('h1', { class: 'h2' }, 'Galleries'), h('p', { class: 'k' }, `${all.length} photograph${all.length === 1 ? '' : 's'} in ${cats.length} categor${cats.length === 1 ? 'y' : 'ies'}`)),
+    all.length ? h('div', { class: 'cv-grid' }, cats.map(c => coverCard(c, all.filter(p => photoCats(p).includes(c)), () => setCat(c))), coverCard('All photographs', all, () => setCat('All')))
+      : h('p', { class: 'empty' }, 'No photographs yet.'));
 }
 
-function carousel(list, label) {
-  const track = h('div', { class: 'car-track', tabindex: '0', role: 'group', 'aria-roledescription': 'carousel', 'aria-label': label });
-  const sL = h('span', { class: 'spacer', 'aria-hidden': 'true' }), sR = h('span', { class: 'spacer', 'aria-hidden': 'true' });
-  const slides = list.map((p, i) => slide(p, list, i));
-  track.append(sL, ...slides, sR);
-  const count = h('span', { class: 'car-count' });
-  const prev = h('button', { type: 'button', class: 'car-btn', 'aria-label': 'Previous photo in ' + label }, '‹'), next = h('button', { type: 'button', class: 'car-btn', 'aria-label': 'Next photo in ' + label }, '›');
-  let idx = 0, raf = 0;
-  const fit = () => {
-    const w = track.clientWidth; if (!w || !slides.length) return;
-    sL.style.flexBasis = Math.max(12, (w - slides[0].offsetWidth) / 2) + 'px'; sR.style.flexBasis = Math.max(12, (w - slides[slides.length - 1].offsetWidth) / 2) + 'px';
-  };
-  const upd = () => {
-    const c = track.scrollLeft + track.clientWidth / 2; let best = 0, bd = 1e9;
-    slides.forEach((el, i) => { const d = Math.abs(el.offsetLeft + el.offsetWidth / 2 - c); if (d < bd) { bd = d; best = i; } });
-    idx = best; slides.forEach((el, i) => el.classList.toggle('is-active', i === idx));
-    count.textContent = slides.length ? `${pad2(idx + 1)} / ${pad2(slides.length)}` : '';
-    prev.disabled = idx <= 0; next.disabled = idx >= slides.length - 1;
-  };
-  const go = d => { const t = slides[clamp(idx + d, 0, slides.length - 1)]; if (t) track.scrollTo({ left: t.offsetLeft + t.offsetWidth / 2 - track.clientWidth / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
-  prev.onclick = () => go(-1); next.onclick = () => go(1);
-  track.addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(upd); }, { passive: true });
-  track.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { e.preventDefault(); go(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); } });
-  // mouse drag; touch uses native scrolling
-  let down = null, moved = false;
-  track.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' || e.target.closest('.attach')) return; down = { x: e.clientX, l: track.scrollLeft }; moved = false; });
-  window.addEventListener('pointermove', e => { if (!down || !track.isConnected) return; const dx = e.clientX - down.x; if (Math.abs(dx) > 6) { moved = true; track.classList.add('drag'); } if (moved) track.scrollLeft = down.l - dx; });
-  window.addEventListener('pointerup', () => { if (down) { down = null; track.classList.remove('drag'); setTimeout(() => { moved = false; }, 0); } });
-  track.addEventListener('click', e => { if (moved) { e.preventDefault(); e.stopPropagation(); } }, true);
-  if (window.ResizeObserver) new ResizeObserver(() => { fit(); upd(); }).observe(track);
-  requestAnimationFrame(() => { fit(); track.scrollLeft = 0; upd(); });
-  return h('div', { class: 'car' }, track, h('div', { class: 'car-bar' }, prev, count, next));
+// ---------- Justified rows: equal-height rows that fill the width; every frame keeps its own ratio ----------
+function justified(list) {
+  return h('div', { class: 'jg' }, list.map((p, i) => {
+    const t = tile(p, list, i, false); t.classList.add('jg-i'); t.style.setProperty('--r', String(p.aspectRatio || 1.5)); return t;
+  }));
 }
 
-
-// ---------- Category panels: the entry view, one tall panel per category ----------
-function panels(all, setCat) {
-  const cats = categories(), track = h('div', { class: 'pn-track', tabindex: '0', role: 'group', 'aria-roledescription': 'carousel', 'aria-label': 'Gallery categories' });
-  cats.forEach(c => {
-    const ps = all.filter(p => photoCats(p).includes(c)), lead = ps.find(p => !p.lockCrop) || ps[0];
-    track.append(h('button', { type: 'button', class: 'pn', onclick: () => setCat(c), 'aria-label': `${c}, ${ps.length} photograph${ps.length === 1 ? '' : 's'}` },
-      h('span', { class: 'pn-bg' + (lead && lead.lockCrop ? ' contain' : ''), 'aria-hidden': 'true' }, lead ? media(lead, 900, '') : null),
-      h('span', { class: 'pn-txt' }, h('span', { class: 'pn-n' }, `${ps.length} photograph${ps.length === 1 ? '' : 's'}`), h('span', { class: 'pn-t' }, c))));
-  });
-  const prev = h('button', { type: 'button', class: 'car-btn', 'aria-label': 'Previous categories' }, '‹'), next = h('button', { type: 'button', class: 'car-btn', 'aria-label': 'Next categories' }, '›');
-  const step = d => track.scrollBy({ left: d * (track.querySelector('.pn') ? track.querySelector('.pn').offsetWidth : 300), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  const upd = () => { prev.disabled = track.scrollLeft < 4; next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4; };
-  prev.onclick = () => step(-1); next.onclick = () => step(1);
-  track.addEventListener('scroll', () => requestAnimationFrame(upd), { passive: true });
-  track.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } });
-  requestAnimationFrame(upd);
-  return h('section', { class: 'pn-wrap' }, track, h('div', { class: 'pn-nav' }, prev, next));
-}
+// The series filter is hidden for now (owner's choice); "View series" on Work still filters by series.
+const SERIES_FILTER = false;
 
 // ---------- Galleries ----------
+// gstate.cat: '' = category covers, 'All' = every photo, otherwise one category.
 export function renderGalleries(root) {
   const cats = ['All', ...categories()], all = state.photos;
   if (gstate.series && !getSeries(gstate.series)) gstate.series = '';
-  if (!cats.includes(gstate.cat)) gstate.cat = 'All';
+  if (gstate.cat && !cats.includes(gstate.cat)) gstate.cat = '';
+  const rerender = () => { renderGalleries(root); };
+  const setCat = c => { gstate.cat = c; gstate.tag = ''; gstate.series = ''; rerender(); window.scrollTo({ top: 0 }); };
+  if (!gstate.cat) { root.replaceChildren(covers(all, setCat)); return; }
   const base = all.filter(p => (gstate.cat === 'All' || photoCats(p).includes(gstate.cat)) && (!gstate.series || p.series === gstate.series));
   const tagCount = {}; base.forEach(p => (p.tags || []).forEach(t => { tagCount[t] = (tagCount[t] || 0) + 1; }));
   const tags = Object.entries(tagCount).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 14).map(x => x[0]);
   if (gstate.tag && !all.some(p => (p.tags || []).includes(gstate.tag))) gstate.tag = '';
   const list = base.filter(p => !gstate.tag || (p.tags || []).includes(gstate.tag));
-  const rerender = () => { renderGalleries(root); };
-  const setCat = c => { gstate.cat = c; gstate.tag = ''; rerender(); window.scrollTo({ top: 0 }); };
-  if (gstate.layout === 'carousel' && gstate.cat === 'All' && !gstate.series && !gstate.tag) {
-    root.replaceChildren(panels(all, setCat), h('div', { class: 'pn-foot' }, h('p', { class: 'note' }, `${all.length} photographs in ${categories().length} categories. Choose one to open it.`), h('div', { class: 'seg', role: 'group', 'aria-label': 'Layout' }, [['carousel', 'Categories'], ['natural', 'All frames'], ['grid', 'Grid']].map(([m, l]) => h('button', { type: 'button', 'aria-pressed': String(gstate.layout === m), onclick: () => { gstate.layout = m; lsSet('pf.layout2', m); rerender(); } }, l)))));
-    return;
-  }
   const chipBtn = (label, on, fn) => h('button', { type: 'button', class: 'tag' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: fn }, label);
   // banner: a dimmed photo from the category, with its name set large
   const lead = list.find(p => !p.lockCrop) || list[0] || all[0];
   const hero = h('section', { class: 'g-hero' }, lead ? h('div', { class: 'g-bg', 'aria-hidden': 'true' }, media(lead, 900, '')) : null,
-    h('div', { class: 'g-title' }, h('h1', {}, gstate.cat === 'All' ? 'Galleries' : gstate.cat), h('p', { class: 'k' }, `${list.length} frame${list.length === 1 ? '' : 's'}${gstate.series ? ' · ' + getSeries(gstate.series).title : ''}`),
-      gstate.cat !== 'All' ? h('button', { type: 'button', class: 'outline', onclick: () => setCat('All') }, 'All galleries') : null));
-  const tabs = h('div', { class: 'cat-tabs', role: 'tablist', 'aria-label': 'Gallery categories' }, cats.map(c => h('button', { type: 'button', role: 'tab', 'aria-selected': String(gstate.cat === c), onclick: () => setCat(c) }, c === 'All' ? 'All' : c, h('i', {}, c === 'All' ? all.length : all.filter(p => photoCats(p).includes(c)).length))));
-  const seriesSel = h('select', { id: 'g-series', 'aria-label': 'Series', onchange: e => { gstate.series = e.target.value; rerender(); } }, h('option', { value: '' }, 'All series'), state.series.map(s => h('option', { value: s.id, selected: gstate.series === s.id }, s.title)));
-  const LAY = [['carousel', 'Carousel', 'One row per category, swipe or use arrows'], ['natural', 'Natural', 'Every frame at its own ratio'], ['grid', 'Grid', 'Even tiles; crop-locked frames stay uncropped']];
+    h('div', { class: 'g-title' }, h('h1', {}, gstate.cat === 'All' ? 'All photographs' : gstate.cat), h('p', { class: 'k' }, `${list.length} frame${list.length === 1 ? '' : 's'}${gstate.series ? ' · ' + getSeries(gstate.series).title : ''}`),
+      h('button', { type: 'button', class: 'outline', onclick: () => setCat('') }, 'All galleries')));
+  const tabs = h('div', { class: 'cat-tabs', role: 'tablist', 'aria-label': 'Gallery categories' }, cats.map(c => h('button', { type: 'button', role: 'tab', 'aria-selected': String(gstate.cat === c), onclick: () => setCat(c) }, c, h('i', {}, c === 'All' ? all.length : all.filter(p => photoCats(p).includes(c)).length))));
+  const seriesSel = SERIES_FILTER ? h('select', { id: 'g-series', 'aria-label': 'Series', onchange: e => { gstate.series = e.target.value; rerender(); } }, h('option', { value: '' }, 'All series'), state.series.map(s => h('option', { value: s.id, selected: gstate.series === s.id }, s.title))) : null;
   const tools = h('div', { class: 'tools' }, seriesSel,
-    h('label', { class: 'tgl' }, h('input', { type: 'checkbox', id: 'g-exif', checked: gstate.exif ? true : null, onchange: e => { gstate.exif = e.target.checked; lsSet('pf.exif', gstate.exif); rerender(); } }), 'Show EXIF'),
-    h('div', { class: 'seg', role: 'group', 'aria-label': 'Layout' }, LAY.map(([m, l, t]) => h('button', { type: 'button', 'aria-pressed': String(gstate.layout === m), title: t, onclick: () => { gstate.layout = m; lsSet('pf.layout2', m); rerender(); } }, l))));
-  let body;
-  if (!list.length) body = h('p', { class: 'empty' }, 'No frames match these filters.');
-  else if (gstate.layout === 'carousel') {
-    const groups = gstate.cat === 'All' ? categories().map(c => [c, list.filter(p => photoCats(p).includes(c))]).filter(g => g[1].length) : [[gstate.cat, list]];
-    body = h('div', { class: 'car-wrap' }, groups.map(([c, ps]) => h('section', { class: 'car-sec' }, gstate.cat === 'All' ? h('header', { class: 'car-h' }, h('h2', {}, c), h('span', { class: 'k' }, `${ps.length} frames`), h('button', { type: 'button', class: 'link', onclick: () => setCat(c) }, 'Open category →')) : null, carousel(ps, c + ' gallery'))));
-  } else body = h('div', { class: 'grid ' + (gstate.layout === 'grid' ? 'is-uniform' : 'is-natural') }, list.map((p, i) => tile(p, list, i, gstate.layout === 'grid')));
+    h('label', { class: 'tgl' }, h('input', { type: 'checkbox', id: 'g-exif', checked: gstate.exif ? true : null, onchange: e => { gstate.exif = e.target.checked; lsSet('pf.exif', gstate.exif); rerender(); } }), 'Show EXIF'));
+  const body = list.length ? justified(list) : h('p', { class: 'empty' }, 'No frames match these filters.');
   root.replaceChildren(hero, tabs, h('div', { class: 'filters' }, h('div', { class: 'tags small', role: 'group', 'aria-label': 'Tags' }, tags.map(t => chipBtn('#' + t, gstate.tag === t, () => { gstate.tag = gstate.tag === t ? '' : t; rerender(); }))), tools), body);
 }
 

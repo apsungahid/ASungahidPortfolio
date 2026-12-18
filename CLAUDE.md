@@ -12,6 +12,7 @@ This file is the project brief. Read it fully before changing anything, and keep
   - Instagram: https://www.instagram.com/apsungahid
   - Facebook: https://www.facebook.com/apsungahidstories and https://www.facebook.com/share/1AF8MPJDG9/
 - **Reference sites for the gallery:** https://hipa.ae/gallery and https://icc.dualcrest.com/gallery (the owner's own site). Entry view is tall category panels in a horizontal carousel with a "N photographs" label and a serif category name. Clicking a panel opens that category (hero banner, "All galleries" button, underlined tab row, photo grid).
+  - **Changed by the owner (18 Dec 2026):** the entry view is now a grid of category cover cards (all visible at once, plus an "All photographs" card), and a category shows its photos in justified rows (equal-height rows, every frame at its own ratio, never cropped). One layout only; the Carousel / Natural / Grid switcher and the series dropdown are gone.
 
 ## 2. Stack (decided)
 
@@ -360,6 +361,7 @@ npm test               # node --test
   - `test/engine.test.js` written from scratch (quote math, gear checks, planner, captions); the prototype had no engine tests.
 - Notes found while porting: `assistant-ui.js` sets `innerHTML` for the engine's SVG diagram (engine output, not user data; review when touching it). On a 390px phone the top nav overflows and "Inquire" is off-screen; fix in Phase 6. `index.html` `<title>` still says "Photographer portfolio and assistant", and the brand link reads "Ines Calloway" until the script runs.
 - **Showcase only (after Phase 5):** `public/js/features.js` holds `assistant`, `inquire` and `gearRates` flags, all `false`. When off: the nav links, the Assistant drawer and button, "Book a shoot" on Work, the attach-to-assistant buttons on tiles and in the lightbox, and Studio's Enquiries and Kit tabs and rate settings are not shown; `#inquire` and `#gear-rates` fall back to Work, and the footer email becomes a `mailto:` link. The server is unchanged: `POST /api/inquiries` and the admin routes still work, so the tests still cover them.
+- **Gallery layout (after showcase-only):** `gstate.cat` is `''` for the cover grid, `'All'` for every photo, or a category name. Covers use `object-fit: cover` except crop-locked leads, which use `contain`. Justified rows are pure CSS (`.jg`): each tile's `flex-grow` and `flex-basis` scale with its aspect ratio (`--r`), so a row shares one height; `.jg::after` stops the last row stretching; row height is `--rh`. The old category panels, carousel and layout switcher code was removed (it is in git history before this change). `SERIES_FILTER = false` in `gallery.js` hides the series dropdown; "View series" on Work still filters by series, and choosing a category clears it. The tile's attach button returning `null` no longer prints "null" in the caption.
 
 ## 15. Open questions for the owner
 
