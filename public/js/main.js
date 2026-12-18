@@ -22,7 +22,11 @@ function paintChrome() {
   $('#foot-mail').textContent = state.site.email;
   $('#foot-soc').replaceChildren(socialLinks(state.site));
 }
-function paint() { paintChrome(); (VIEWS[cur] || renderWork)(view()); }
+function paint() {
+  paintChrome();
+  if (!state.loaded) { view().replaceChildren(h('p', { class: 'note loading', role: 'status' }, 'Loading…')); return; }
+  (VIEWS[cur] || renderWork)(view());
+}
 
 function route() {
   closeLightbox();

@@ -51,7 +51,7 @@ export function renderWork(root) {
   frag.push(h('section', { class: 'series-list' }, h('div', { class: 'sec-h' }, h('h2', {}, 'Series'), h('p', { class: 'k' }, `${state.series.length} bodies of work · ${photos.length} frames${nSample ? ' · placeholder images' : ''}`)),
     state.series.map((s, si) => {
       const ps = photos.filter(p => p.series === s.id);
-      return h('article', { class: 'series' }, h('div', { class: 'sr-meta' }, h('span', { class: 'sr-no' }, pad2(si + 1)), h('div', {}, h('h3', {}, s.title), h('p', { class: 'k' }, `${s.category} · ${s.year} · ${ps.length} frames`), h('p', {}, s.blurb), h('button', { type: 'button', class: 'link', onclick: () => { Object.assign(gstate, { cat: 'All', tag: '', series: s.id }); navigate('galleries'); } }, 'View series →'))),
+      return h('article', { class: 'series' }, h('div', { class: 'sr-meta' }, h('span', { class: 'sr-no' }, pad2(si + 1)), h('div', {}, h('h3', {}, s.title), h('p', { class: 'k' }, [s.category, s.year, `${ps.length} frames`].filter(Boolean).join(' · ')), h('p', {}, s.blurb), h('button', { type: 'button', class: 'link', onclick: () => { Object.assign(gstate, { cat: 'All', tag: '', series: s.id }); navigate('galleries'); } }, 'View series →'))),
         h('div', { class: 'strip' }, ps.slice(0, 4).map(p => h('button', { type: 'button', class: 'tile-open strip-i', 'aria-label': 'Open ' + p.title, onclick: () => openLightbox(photos, photos.indexOf(p)) }, media(p, 420)))));
     })));
   root.replaceChildren(...frag);

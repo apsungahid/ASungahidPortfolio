@@ -146,6 +146,10 @@ Mapping from the prototype: the old single `category` string becomes rows in `ph
     config.js               env parsing (zod); fails fast on bad config; loads .env via process.loadEnvFile
     db.js                   better-sqlite3 handle, migrations runner
     migrate.js              CLI for npm run migrate
+    validate.js             zod helpers: parse(), query() middleware, httpError()
+    serialize.js            row -> API JSON (public photo omits notes)
+    media.js                derivative naming and URLs (shared by API and image pipeline)
+    slug.js                 slugify / uniqueSlug
     migrations/001_init.sql
     seed.js                 optional demo content (npm run seed)
     auth.js                 login, logout, requireAdmin, csrf
@@ -296,7 +300,7 @@ Launch checklist:
 npm run dev            # node --watch server/index.js
 npm start              # production start
 npm run migrate        # apply SQL migrations
-npm run seed           # load demo content (dev only)
+npm run seed           # load demo content (dev only); -- --reset replaces existing demo-able content
 npm run create-admin   # prompt for admin email and password
 npm test               # node --test
 ```
@@ -313,6 +317,16 @@ npm test               # node --test
 ## 14. Progress log
 
 - **Phase 1 (done):** Express 5 app with helmet CSP, `/api/health`, JSON 404/error handling, migration runner and `001_init.sql` (schema above plus indexes on `photos.series_id` and `inquiries(status, created_at)`). Prototype moved into `public/`; it runs on its built-in sample data because `window.claude` is absent. CSP still allows Google Fonts until Phase 6. Tests: `npm test` runs `test/**/*.test.js` (`test/helpers.js` builds an in-memory app).
+- **Phase 2 (done):** public GET routes (`/api/site`, `/categories`, `/photos`, `/series`, `/gear`), `npm run seed [-- --reset]`, and a rewritten `public/js/store.js` that loads from the API. Decisions:
+  - Migration `002` adds `site.location` (Work hero line) and `photos.art_json` (generated placeholder settings; demo seed only, `file = ''`). Real uploads always have a file and `art_json` NULL.
+  - `GET /api/site` returns `null` until the site row exists. Social URLs that are not `https:` come back as `null`.
+  - Public photos omit `notes` (the photographer's working notes); admin endpoints will include them.
+  - Derivative naming lives in `server/media.js`: `<stem>-<w>.webp` for widths 480/960/1600/2400 (an original narrower than a step adds its own width; never upscaled) and `<stem>-<min(1600,w)>.jpg`. The API returns `media: { src, srcset, large, widths }`. The Phase 3 pipeline must import these helpers.
+  - EXIF keys the views read: `camera, lens, focal, aperture, shutter, iso, wb, flash`. The Phase 3 EXIF extraction must write these keys (the brief's "body" is `camera`).
+  - Currency is stored as an ISO code; `store.js` turns it into a symbol with `Intl` (USD -> $, PHP -> ₱). The seed uses USD because the placeholder figures are USD.
+  - Series have no category column; `store.js` shows the category most of the series' photos share.
+  - The front end shows "Loading…" until the API answers, then real data. It falls back to the labelled sample content per collection when the DB is empty, or entirely if the server is unreachable. Write functions in `store.js` are stubs until Phases 3-5.
+  - `server/seed.js` imports `public/js/seed.js` so there is one source of demo content. It refuses to run in production and refuses to overwrite content without `--reset` (which never touches admin, inquiries or plans).
 - Notes found while porting: the prototype has no engine unit tests yet (write `test/engine.test.js` from scratch). `assistant-ui.js` sets `innerHTML` for the engine's SVG diagram (engine output, not user data; review when touching it). On a 390px phone the top nav overflows and "Inquire" is off-screen; fix in Phase 6. `index.html` `<title>` still says "Photographer portfolio and assistant", and the brand link reads "Ines Calloway" until the script runs.
 
 ## 15. Open questions for the owner

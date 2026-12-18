@@ -1,6 +1,7 @@
 // Express app wiring. Kept separate from index.js so tests can build an app without listening.
 import express from 'express';
 import helmet from 'helmet';
+import { publicRoutes } from './routes/public.js';
 
 export function createApp({ config, db }) {
   const app = express();
@@ -36,7 +37,12 @@ export function createApp({ config, db }) {
     res.status(dbOk ? 200 : 503).json({ ok: dbOk, db: dbOk ? 'ok' : 'unavailable' });
   });
 
+  app.use('/api', publicRoutes(db));
+
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+  // Derivatives only; originals in data/uploads are never served. Filenames are content-unique.
+  app.use('/media', express.static(config.mediaDir, { index: false, dotfiles: 'deny', immutable: true, maxAge: '365d', fallthrough: true }));
 
   app.use(express.static(config.publicDir, { index: 'index.html', maxAge: config.isProd ? '1h' : 0 }));
 
