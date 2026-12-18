@@ -32,10 +32,17 @@ const photoPatch = z.object({
   lockCrop: z.boolean(), featured: z.boolean(), exif: exifSchema, tags
 }).partial().strict();
 
+const phone = z.preprocess(blankToNull, z.string().trim().max(40).regex(/^[+0-9 ()./-]+$/, 'may only contain digits, spaces and + ( ) - . /').nullable());
 const siteSchema = z.object({
-  name: name(80), tagline: text(200), email: z.preprocess(blankToNull, z.email().max(200).nullable()), location: text(120),
+  name: name(80), tagline: text(200), email: z.preprocess(blankToNull, z.email().max(200).nullable()), phone: phone.optional(), location: text(120),
   social: z.object({ instagram: httpsUrl, facebook: httpsUrl, facebookShare: httpsUrl }).partial().strict().default({})
 }).strict();
+// PATCH: only the fields sent change. social is merged key by key.
+const sitePatch = siteSchema.partial().extend({ social: z.object({ instagram: httpsUrl, facebook: httpsUrl, facebookShare: httpsUrl }).partial().strict().optional() }).strict();
+const pageSchema = z.object({
+  title: name(80), intro: text(400), body: text(10000), photoId: z.preprocess(blankToNull, id.nullable())
+}).partial({ intro: true, body: true, photoId: true }).strict();
+const pageSlug = z.enum(['about', 'contact']);
 
 const albumCreate = z.object({ title: name(120), blurb: text(1000).optional(), year: year.optional() }).strict();
 const albumPatch = z.object({ title: name(120), blurb: text(1000), year, coverPhotoId: z.preprocess(blankToNull, id.nullable()) }).partial().strict();
@@ -244,17 +251,47 @@ export function adminRoutes(db, config) {
   r.post('/albums/reorder', (req, res) => { reorderTable('albums', parse(reorder, req.body ?? {}).ids); res.status(204).end(); });
 
   // ---- site ----
-  r.get('/site', (req, res) => res.json(S.site(db.prepare('SELECT * FROM site WHERE id = 1').get()) ?? null));
+  const siteRow = db.prepare('SELECT * FROM site WHERE id = 1');
+  const saveSite = v => db.prepare(`INSERT INTO site (id, name, tagline, email, phone, location, instagram, facebook, facebook_share)
+      VALUES (1, @name, @tagline, @email, @phone, @location, @instagram, @facebook, @facebookShare)
+      ON CONFLICT(id) DO UPDATE SET name = excluded.name, tagline = excluded.tagline, email = excluded.email, phone = excluded.phone,
+        location = excluded.location, instagram = excluded.instagram, facebook = excluded.facebook, facebook_share = excluded.facebook_share`).run({
+    name: v.name, tagline: v.tagline ?? null, email: v.email ?? null, phone: v.phone ?? null, location: v.location ?? null,
+    instagram: v.social.instagram ?? null, facebook: v.social.facebook ?? null, facebookShare: v.social.facebookShare ?? null
+  });
+  r.get('/site', (req, res) => res.json(S.site(siteRow.get()) ?? null));
   r.put('/site', (req, res) => {
     const v = parse(siteSchema, req.body ?? {});
-    db.prepare(`INSERT INTO site (id, name, tagline, email, location, instagram, facebook, facebook_share)
-      VALUES (1, @name, @tagline, @email, @location, @instagram, @facebook, @facebookShare)
-      ON CONFLICT(id) DO UPDATE SET name = excluded.name, tagline = excluded.tagline, email = excluded.email, location = excluded.location,
-        instagram = excluded.instagram, facebook = excluded.facebook, facebook_share = excluded.facebook_share`).run({
-      name: v.name, tagline: v.tagline, email: v.email, location: v.location,
-      instagram: v.social.instagram ?? null, facebook: v.social.facebook ?? null, facebookShare: v.social.facebookShare ?? null
-    });
-    res.json(S.site(db.prepare('SELECT * FROM site WHERE id = 1').get()));
+    const cur = S.site(siteRow.get());
+    saveSite({ ...v, phone: 'phone' in v ? v.phone : cur?.phone }); // PUT without a phone keeps the saved one
+    res.json(S.site(siteRow.get()));
+  });
+  r.patch('/site', (req, res) => {
+    const v = parse(sitePatch, req.body ?? {});
+    const cur = S.site(siteRow.get());
+    if (!cur && !v.name) throw httpError(409, 'Save the site name first, in Site details.');
+    saveSite({ ...(cur || {}), ...v, social: { ...(cur ? cur.social : {}), ...(v.social || {}) } });
+    res.json(S.site(siteRow.get()));
+  });
+
+  // ---- pages (About, Contact) ----
+  const pageRow = db.prepare('SELECT * FROM pages WHERE slug = ?');
+  const pageOut = sl => { const row = pageRow.get(sl); return row ? { ...S.page(row, row.photo_id ? photos.one(row.photo_id) : null), saved: true } : { ...S.page({ slug: sl, title: S.PAGE_TITLES[sl] }), saved: false }; };
+  r.get('/pages', (req, res) => res.json(['about', 'contact'].map(pageOut)));
+  r.put('/pages/:slug', (req, res) => {
+    const sl = parse(pageSlug, req.params.slug);
+    const v = parse(pageSchema, req.body ?? {});
+    if (v.photoId != null && !q.photoRow.get(v.photoId)) throw httpError(400, `photoId: photo ${v.photoId} does not exist`);
+    db.prepare(`INSERT INTO pages (slug, title, intro, body, photo_id, updated_at) VALUES (@slug, @title, @intro, @body, @photoId, datetime('now'))
+      ON CONFLICT(slug) DO UPDATE SET title = excluded.title, intro = excluded.intro, body = excluded.body, photo_id = excluded.photo_id, updated_at = excluded.updated_at`)
+      .run({ slug: sl, title: v.title, intro: v.intro ?? null, body: v.body ?? null, photoId: v.photoId ?? null });
+    res.json(pageOut(sl));
+  });
+  // Hides the page from visitors (and the menu). Saving it again brings it back.
+  r.delete('/pages/:slug', (req, res) => {
+    const sl = parse(pageSlug, req.params.slug);
+    db.prepare('DELETE FROM pages WHERE slug = ?').run(sl);
+    res.status(204).end();
   });
 
   // ---- export: content only, never credentials or sessions ----
@@ -264,7 +301,7 @@ export function adminRoutes(db, config) {
       exportedAt: new Date().toISOString(),
       schemaVersion: db.prepare('SELECT MAX(version) FROM schema_migrations').pluck().get(),
       site: db.prepare('SELECT * FROM site WHERE id = 1').get() ?? null,
-      categories: all('categories'), albums: all('albums'), photos: all('photos'), photo_categories: all('photo_categories')
+      categories: all('categories'), albums: all('albums'), photos: all('photos'), photo_categories: all('photo_categories'), pages: all('pages')
     };
     res.set('Content-Disposition', `attachment; filename="portfolio-export-${body.exportedAt.slice(0, 10)}.json"`);
     res.json(body);

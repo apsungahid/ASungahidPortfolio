@@ -12,7 +12,7 @@ test('GET /api/site is null before setup, then public settings only', async () =
   const { app, db } = makeApp({}, { seed: true });
   db.prepare("INSERT INTO admin (id, email, password_hash) VALUES (1, 'owner@example.test', 'secret-hash')").run();
   const res = await request(app).get('/api/site').expect(200);
-  assert.deepEqual(res.body, { name: 'Test Studio', tagline: 'A tagline', email: 'hello@example.test', location: 'Cebu',
+  assert.deepEqual(res.body, { name: 'Test Studio', tagline: 'A tagline', email: 'hello@example.test', phone: null, location: 'Cebu',
     social: { instagram: 'https://www.instagram.com/x', facebook: null, facebookShare: null } }); // non-https links are dropped
   assert.doesNotMatch(res.text, /owner@example|secret-hash/);
 });
@@ -92,4 +92,19 @@ test('/media serves derivatives with immutable caching and never serves uploads'
       await request(app).get(p).expect(404);
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('About and Contact: listed and served once saved, with their photo; unknown pages are 404', async () => {
+  const { app, db } = makeApp({}, { seed: true });
+  assert.deepEqual((await request(app).get('/api/pages').expect(200)).body, []);
+  await request(app).get('/api/pages/about').expect(404);
+  db.prepare("INSERT INTO pages (slug, title, intro, body, photo_id) VALUES ('about', 'About me', 'Hi.', 'One.\n\nTwo.', 2)").run();
+  db.prepare("INSERT INTO pages (slug, title) VALUES ('contact', 'Get in touch')").run();
+  assert.deepEqual((await request(app).get('/api/pages').expect(200)).body, [{ slug: 'about', title: 'About me' }, { slug: 'contact', title: 'Get in touch' }]);
+  const about = (await request(app).get('/api/pages/about').expect(200)).body;
+  assert.equal(about.body, 'One.\n\nTwo.');
+  assert.equal(about.photo.title, 'Reef'); assert.equal('notes' in about.photo, false);
+  await request(app).get('/api/pages/blog').expect(404);
+  db.prepare('DELETE FROM photos WHERE id = 2').run();
+  assert.equal((await request(app).get('/api/pages/about')).body.photo, null, 'deleting the photo leaves the page without one');
 });

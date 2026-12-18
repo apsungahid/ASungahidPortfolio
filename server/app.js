@@ -54,7 +54,7 @@ export function createApp({ config, db }) {
 
   // Page addresses. The public pages share index.html (the script reads the path); the admin has its own page.
   const page = file => (req, res) => res.sendFile(path.join(config.publicDir, file), { headers: { 'Cache-Control': 'no-cache' } });
-  app.get(['/gallery', '/gallery/:slug'], page('index.html'));
+  app.get(['/gallery', '/gallery/:slug', '/about', '/contact'], page('index.html'));
   app.get('/admin', page('admin.html'));
   // Any other page address: the site's own "not found" page, with a real 404 status.
   app.use((req, res, next) => {

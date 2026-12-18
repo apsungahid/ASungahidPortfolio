@@ -1,17 +1,22 @@
 // Public site entry: loads the site details, paints header and footer, and routes by address.
-// Pages: /  (home slideshow), /gallery (albums), /gallery/<album> (one album). Anything else: not found.
+// Pages: /  (home slideshow), /gallery (albums), /gallery/<album> (one album), /about, /contact
+// (shown once saved in the admin). Anything else: not found.
 import { h, $, api } from './util.js';
 import { renderHome } from './home.js';
 import { renderGallery, renderAlbum } from './gallery.js';
+import { renderAbout, renderContact } from './pages.js';
 import { closeLightbox } from './lightbox.js';
 
 const ROUTES = [
   [/^\/$/, renderHome, 'home'],
   [/^\/gallery\/?$/, renderGallery, 'gallery'],
-  [/^\/gallery\/([a-z0-9-]+)\/?$/, renderAlbum, 'gallery']
+  [/^\/gallery\/([a-z0-9-]+)\/?$/, renderAlbum, 'gallery'],
+  [/^\/about\/?$/, renderAbout, 'about'],
+  [/^\/contact\/?$/, renderContact, 'contact']
 ];
-const DEFAULT_SITE = { name: 'Apsungahid Stories', tagline: '', email: null, location: null, social: {} };
-const ctx = { site: DEFAULT_SITE, setTitle, leave: [] };
+const NAV = [['/', 'Home', 'home'], ['/gallery', 'Gallery', 'gallery'], ['/about', 'About', 'about'], ['/contact', 'Contact', 'contact']];
+const DEFAULT_SITE = { name: 'Apsungahid Stories', tagline: '', email: null, phone: null, location: null, social: {} };
+const ctx = { site: DEFAULT_SITE, pages: [], setTitle, leave: [] };
 let navId = 0;
 
 function setTitle(page) { document.title = page ? `${page} · ${ctx.site.name}` : ctx.site.name; }
@@ -19,6 +24,8 @@ function setTitle(page) { document.title = page ? `${page} · ${ctx.site.name}` 
 function paintChrome() {
   const s = ctx.site;
   $('#brand').textContent = s.name;
+  const saved = new Set(ctx.pages.map(p => p.slug)); // About and Contact appear once saved in the admin
+  $('#nav').replaceChildren(...NAV.filter(([, , k]) => k === 'home' || k === 'gallery' || saved.has(k)).map(([href, label, k]) => h('a', { href, 'data-sec': k }, label)));
   const links = [['Instagram', s.social.instagram], ['Facebook', s.social.facebook]].filter(([, u]) => u);
   $('#foot').replaceChildren(
     h('p', {}, `© ${new Date().getFullYear()} ${s.name}. All photographs are copyrighted.`),
@@ -36,13 +43,13 @@ async function route() {
   const id = ++navId;
   closeLightbox();
   ctx.leave.splice(0).forEach(f => f());
+  setMenu(false);
   const root = $('#main'), path = location.pathname;
   let section = '';
   const hit = ROUTES.map(([re, view, sec]) => [path.match(re), view, sec]).find(([m]) => m);
   document.body.classList.toggle('is-home', !!hit && hit[2] === 'home');
   document.querySelectorAll('.nav a').forEach(a => {
-    const on = hit && (a.getAttribute('href') === '/' ? hit[2] === 'home' : a.getAttribute('href') === '/' + hit[2]);
-    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    if (hit && a.dataset.sec === hit[2]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   if (!hit) return notFound(root);
   const [m, view] = hit; section = hit[2];
@@ -71,8 +78,19 @@ document.addEventListener('click', e => {
 });
 window.addEventListener('popstate', route);
 
+// Phone menu: the button shows and hides the links.
+function setMenu(open) {
+  document.body.classList.toggle('menu-open', open);
+  $('#menu-btn').setAttribute('aria-expanded', String(open));
+  $('#menu-btn').textContent = open ? 'Close' : 'Menu';
+}
+$('#menu-btn').addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('menu-open')) { setMenu(false); $('#menu-btn').focus(); } });
+
 async function boot() {
-  try { const s = await api('/api/site'); if (s) ctx.site = { ...DEFAULT_SITE, ...s, social: s.social || {} }; } catch { /* keep defaults */ }
+  const [s, pages] = await Promise.all([api('/api/site').catch(() => null), api('/api/pages').catch(() => [])]);
+  if (s) ctx.site = { ...DEFAULT_SITE, ...s, social: s.social || {} };
+  ctx.pages = pages;
   paintChrome();
   route();
 }

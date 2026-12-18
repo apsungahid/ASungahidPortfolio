@@ -11,12 +11,16 @@ This file is the project brief. Read it fully before changing anything, and keep
 - `/` Home: a full-screen slideshow of the featured photos (crossfade every 6 s, dots, pauses on hover or focus, does not move when the visitor prefers reduced motion). It shows the site name, the tagline and a "View gallery" button. With nothing featured, it shows the newest photos.
 - `/gallery` Gallery, modelled on hipa.ae/gallery: tall full-height album panels in a sideways scroll-snap carousel (3 visible on wide screens, 2 under 1100px, about 1 on phones), each showing the year and an uppercase title, with dots and arrow buttons underneath.
 - `/gallery/<album-slug>` Album: a banner (dimmed cover, title, year, number of photos, description, "All galleries"), category tabs (All plus the categories its photos use; `?category=` keeps the choice), a two-column grid of rounded 3:2 tiles (one column on phones), and a full-screen viewer (arrows, keys, swipe, Escape).
+- `/about` and `/contact`: text (title, intro, body) and an optional photo, edited in the admin. Contact also lists the email, phone, location, Instagram and Facebook from the site details. Each page appears in the menu only once it has been saved; "Hide page" deletes it again. Body text is plain: a blank line starts a paragraph.
 - Any other address: the site's "Page not found" page with a real 404 status.
-- `/admin` (own page, `public/admin.html` + `js/admin.js`): sign in, then tabs for Home slideshow (choose and order featured photos), Albums (create, edit title/year/description/cover, reorder, delete), Photos (upload with album and categories, edit, delete), Categories, and Site details (name, tagline, email, location, Instagram, Facebook).
+- On screens under 720px the menu collapses behind a "Menu" button.
+- `/admin` (own page, `public/admin.html` + `js/admin.js`): sign in, then tabs for Home slideshow (choose and order featured photos), Albums (create, edit title/year/description/cover, reorder, delete), Photos (upload with album and categories, edit, delete), Categories, About & Contact (with a photo picker that can also upload; such photos have no album, so they are not in the gallery), and Site details (name and tagline; the contact details are edited with the Contact page).
 
 **Data (migration 005):** `series` became `albums` with a `cover_photo_id` (the cover must be a photo in that album; with none chosen, the album's first photo that is not crop-locked is used). `photos.series_id` became `album_id`, and `photos.hero` became `featured`, with a `featured_order`. A photo belongs to at most one album and has any number of categories, which are optional. Albums with no photos are hidden from visitors.
 
-**API:** public `GET /api/site`, `/api/featured`, `/api/albums`, `/api/albums/:slug` (the album, its photos and the categories they use), `/api/photos?album=&category=`, `/api/categories`. Admin: photos (upload, PATCH, DELETE, reorder), `PUT /api/admin/featured` (the whole slideshow list in order), albums CRUD and reorder, categories CRUD and reorder, `PUT /api/admin/site` (name, tagline, email, location, social links), and export.
+**Data (migration 006):** a `pages` table (slug `about` or `contact`, title, intro, body, photo_id) and `site.phone`.
+
+**API:** public `GET /api/site`, `/api/pages` (saved pages for the menu), `/api/pages/:slug`, `/api/featured`, `/api/albums`, `/api/albums/:slug` (the album, its photos and the categories they use), `/api/photos?album=&category=`, `/api/categories`. Admin: photos (upload, PATCH, DELETE, reorder), `PUT /api/admin/featured` (the whole slideshow list in order), albums CRUD and reorder, categories CRUD and reorder, `PUT /api/admin/site` (all fields) and `PATCH /api/admin/site` (only the fields sent; social links merged), `GET /api/admin/pages` (both pages, with defaults and `saved`), `PUT` and `DELETE /api/admin/pages/:slug`, and export.
 
 **Rules that still hold:** never crop a photo marked "always show the whole photo" (`lock_crop`; class `.whole`, `object-fit: contain`); every request is validated on the server; no secrets in `public/`; no `innerHTML` with user data (the `h()` helper only inserts text).
 
@@ -24,7 +28,7 @@ This file is the project brief. Read it fully before changing anything, and keep
 
 **Next steps (agreed with the owner):**
 1. ~~Home, Gallery, Album and the admin.~~ Done.
-2. About (story and portrait photo) and Contact (email, phone, location and social links, no form), both edited in the admin.
+2. ~~About (story and portrait photo) and Contact (email, phone, location and social links, no form), both edited in the admin.~~ Done.
 3. Stories (photo essays: title, text and photos) and Awards & features (year, title, optional photo and link), both edited in the admin.
 
 ## 1. Goal and status
@@ -384,6 +388,8 @@ npm test               # node --test
 - Notes found while porting: `assistant-ui.js` sets `innerHTML` for the engine's SVG diagram (engine output, not user data; review when touching it). On a 390px phone the top nav overflows and "Inquire" is off-screen; fix in Phase 6. `index.html` `<title>` still says "Photographer portfolio and assistant", and the brand link reads "Ines Calloway" until the script runs.
 - **Showcase only, then gallery layout (after Phase 5, branch `galleries-showcase`):** a first attempt to simplify by switching features off with flags, then a category cover grid with justified rows. Both were replaced by the simple site (section 0).
 - **Simple site, step 1 (branch `simple-site`):** migration 005 (albums, featured order). New public front end: `index.html`, `css/site.css`, `js/util.js` (h, api, photoImg), `js/site.js` (router, header, footer), `js/home.js`, `js/gallery.js`, `js/lightbox.js`. New admin: `admin.html`, `css/admin.css`, `js/admin.js`. The server serves `/gallery` and `/gallery/:slug` with `index.html`, `/admin` with `admin.html`, and other page addresses with `index.html` and status 404. Removed: the old front end, the gear, enquiry and plan routes, `server/mail.js`, `nodemailer`, and their tests. The SMTP variables in `config.js` are still accepted but unused. Tests use a small fixture (`seedRows` in `test/helpers.js`) instead of the demo seed; the 2 Windows-only test failures are fixed. 56 tests pass.
+
+- **Simple site, step 2:** migration 006 (`pages`, `site.phone`), `public/js/pages.js` (About, Contact, plain-text paragraphs), phone menu, the admin's About & Contact tab and photo picker, `PATCH /api/admin/site`. 59 tests pass.
 
 ## 15. Open questions for the owner
 

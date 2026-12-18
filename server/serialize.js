@@ -13,8 +13,18 @@ export const site = row => row && ({
   name: row.name,
   tagline: row.tagline,
   email: row.email,
+  phone: row.phone ?? null,
   location: row.location,
   social: { instagram: httpsOnly(row.instagram), facebook: httpsOnly(row.facebook), facebookShare: httpsOnly(row.facebook_share) }
+});
+
+// Default titles for pages that have not been saved yet (admin only).
+export const PAGE_TITLES = { about: 'About', contact: 'Contact' };
+
+// An About or Contact page. `photo` is the serialized photo (or null).
+export const page = (row, photo = null) => ({
+  slug: row.slug, title: row.title, intro: row.intro ?? null, body: row.body ?? null,
+  photoId: row.photo_id ?? null, photo, updatedAt: row.updated_at ?? null
 });
 
 export const category = row => ({

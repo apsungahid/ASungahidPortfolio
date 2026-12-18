@@ -15,6 +15,8 @@ export function publicRoutes(db) {
   const photos = photoQueries(db);
   const q = {
     site: db.prepare('SELECT * FROM site WHERE id = 1'),
+    pages: db.prepare("SELECT * FROM pages ORDER BY CASE slug WHEN 'about' THEN 0 ELSE 1 END"),
+    page: db.prepare('SELECT * FROM pages WHERE slug = ?'),
     categories: db.prepare(`
       SELECT c.id, c.name, c.slug, c.sort_order, COUNT(pc.photo_id) AS count
       FROM categories c JOIN photo_categories pc ON pc.category_id = c.id
@@ -25,6 +27,15 @@ export function publicRoutes(db) {
 
   // null until the photographer has saved the site details (or run the seed).
   r.get('/site', (req, res) => res.json(S.site(q.site.get()) ?? null));
+
+  // Saved pages (About, Contact), for the menu. A page shows once it has been saved in the admin.
+  r.get('/pages', (req, res) => res.json(q.pages.all().map(p => ({ slug: p.slug, title: p.title }))));
+
+  r.get('/pages/:slug', (req, res) => {
+    const row = q.page.get(parse(slug, req.params.slug));
+    if (!row) throw httpError(404, 'Page not found.');
+    res.json(S.page(row, row.photo_id ? photos.one(row.photo_id) : null));
+  });
 
   // Home-page slideshow: featured photos in the order chosen in the admin.
   r.get('/featured', (req, res) => res.json(photos.find({ featured: true })));

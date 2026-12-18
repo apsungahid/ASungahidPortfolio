@@ -1,9 +1,9 @@
-// Admin: sign in, then manage the home slideshow, albums, photos, categories and site details.
+// Admin: sign in, then manage the home slideshow, albums, photos, categories, the About and Contact pages, and site details.
 // Every change is saved at once through /api/admin (the server checks everything again).
 import { h, $, api, photoImg, plural } from './util.js';
 
-const S = { csrf: '', email: '', site: null, albums: [], categories: [], photos: [], tab: 'home', albumFilter: '' };
-const TABS = [['home', 'Home slideshow'], ['albums', 'Albums'], ['photos', 'Photos'], ['categories', 'Categories'], ['site', 'Site details']];
+const S = { csrf: '', email: '', site: null, albums: [], categories: [], photos: [], pages: [], tab: 'home', albumFilter: '' };
+const TABS = [['home', 'Home slideshow'], ['albums', 'Albums'], ['photos', 'Photos'], ['categories', 'Categories'], ['pages', 'About & Contact'], ['site', 'Site details']];
 const app = () => $('#app');
 
 // ---------- helpers ----------
@@ -20,8 +20,8 @@ async function act(fn, okMsg) {
   catch (e) { if (e.status === 401) { toast('Your session ended. Please sign in again.', true); return showLogin(); } toast(e.message, true); }
 }
 async function loadAll() {
-  const [site, albums, categories, photos] = await Promise.all([call('/site'), call('/albums'), call('/categories'), call('/photos')]);
-  Object.assign(S, { site, albums, categories, photos });
+  const [site, albums, categories, photos, pages] = await Promise.all([call('/site'), call('/albums'), call('/categories'), call('/photos'), call('/pages')]);
+  Object.assign(S, { site, albums, categories, photos, pages });
 }
 const thumb = (p, size = '160px') => (p ? photoImg(p, { sizes: size, alt: '' }) : h('span', { class: 'ph' }));
 const albumName = id => (S.albums.find(a => a.id === id) || {}).title || 'No album';
@@ -80,7 +80,7 @@ function render() {
   $('#who').replaceChildren(S.email, ' · ', btn('Sign out', signOut, 'link'));
   const tabs = h('nav', { class: 'a-tabs', 'aria-label': 'Admin sections' }, TABS.map(([k, l]) =>
     btn(l, () => { S.tab = k; render(); }, 'tab', { 'aria-current': S.tab === k ? 'page' : null })));
-  const panel = { home: panelHome, albums: panelAlbums, photos: panelPhotos, categories: panelCategories, site: panelSite }[S.tab]();
+  const panel = { home: panelHome, albums: panelAlbums, photos: panelPhotos, categories: panelCategories, pages: panelPages, site: panelSite }[S.tab]();
   app().replaceChildren(tabs, panel);
 }
 
@@ -237,6 +237,75 @@ function panelCategories() {
       : h('p', { class: 'muted' }, 'No categories yet.'));
 }
 
+// ---------- photo picker ----------
+// Resolves with the chosen photo, or null when cancelled. A new upload goes to Photos without an album,
+// so it does not appear in the gallery.
+function pickPhoto(title = 'Choose a photo') {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = v => { if (done) return; done = true; d.close(); resolve(v); };
+    const status = h('p', { class: 'muted', role: 'status' });
+    const up = input('file', '', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/avif' });
+    up.addEventListener('change', async () => {
+      const file = up.files[0]; if (!file) return;
+      status.textContent = 'Uploading…';
+      const body = new FormData(); body.append('files', file);
+      try { const r = await call('/photos', { method: 'POST', body }); await loadAll(); finish(r.photos[0]); }
+      catch (x) { status.textContent = x.message; if (x.status === 401) { finish(null); showLogin(); } }
+    });
+    const d = h('dialog', { class: 'dlg wide' }, h('div', { class: 'dlg-form' },
+      h('h2', {}, title),
+      field('Upload a new photo', up, 'Added to Photos without an album, so it does not show in the gallery.'), status,
+      S.photos.length ? [h('h3', {}, 'Or pick one you uploaded'), h('div', { class: 'pick' }, S.photos.map(p => h('button', { type: 'button', class: 'pick-i', 'aria-label': 'Choose ' + p.title, onclick: () => finish(p) }, thumb(p), h('span', {}, p.title))))] : null,
+      h('div', { class: 'row end' }, btn('Cancel', () => finish(null), 'b ghost'))));
+    d.addEventListener('close', () => { d.remove(); if (!done) { done = true; resolve(null); } });
+    document.body.append(d); d.showModal();
+  });
+}
+
+// ---------- About & Contact ----------
+function pageEditor(pg) {
+  const contact = pg.slug === 'contact', site = S.site || { social: {} };
+  let photo = pg.photo;
+  const preview = h('div', { class: 'pg-photo' });
+  const paintPhoto = () => preview.replaceChildren(photo ? thumb(photo, '320px') : h('span', { class: 'muted' }, 'No photo'));
+  paintPhoto();
+  const form = h('form', { class: 'pg' },
+    h('div', { class: 'row between' }, h('h2', {}, contact ? 'Contact page' : 'About page'),
+      h('span', { class: 'badge' + (pg.saved ? ' on' : '') }, pg.saved ? 'On the site' : 'Not on the site yet')),
+    field('Title', input('title', pg.title, { required: true, maxlength: 80 }), contact ? 'e.g. "Get in touch"' : 'e.g. "About me" or your name'),
+    field('Intro', h('textarea', { name: 'intro', rows: 2, maxlength: 400 }, pg.intro || ''), 'One or two sentences, shown larger under the title.'),
+    contact ? h('fieldset', { class: 'checks stack' }, h('legend', {}, 'Contact details (also shown in the footer)'),
+      field('Email', input('email', site.email, { type: 'email', maxlength: 200 })),
+      field('Phone', input('phone', site.phone, { type: 'tel', maxlength: 40, placeholder: '+63 …' })),
+      field('Location', input('location', site.location, { maxlength: 120, placeholder: 'e.g. Cebu, Philippines' })),
+      field('Instagram link', input('instagram', site.social.instagram, { type: 'url', placeholder: 'https://www.instagram.com/…' })),
+      field('Facebook page link', input('facebook', site.social.facebook, { type: 'url', placeholder: 'https://www.facebook.com/…' }))) : null,
+    field('Text', h('textarea', { name: 'body', rows: contact ? 5 : 12, maxlength: 10000 }, pg.body || ''), 'Leave an empty line between paragraphs.'),
+    h('div', { class: 'f' }, h('span', {}, 'Photo'), preview,
+      h('div', { class: 'row' }, btn('Choose photo', async () => { const p = await pickPhoto(contact ? 'Photo for the Contact page' : 'Photo for the About page'); if (p) { photo = p; paintPhoto(); } }),
+        btn('No photo', () => { photo = null; paintPhoto(); }, 'b ghost'))),
+    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'b primary' }, pg.saved ? 'Save' : 'Save and show on the site'),
+      pg.saved ? h('a', { class: 'b ghost', href: '/' + pg.slug, target: '_blank', rel: 'noopener' }, 'View page ↗') : null,
+      pg.saved ? btn('Hide page', () => { if (confirm(`Hide the ${contact ? 'Contact' : 'About'} page from the site? Its text is deleted; save it again to bring it back.`)) act(() => call('/pages/' + pg.slug, { method: 'DELETE' }), 'Page hidden'); }, 'b danger') : null));
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    act(async () => {
+      if (contact) await call('/site', { method: 'PATCH', body: { email: fd.get('email'), phone: fd.get('phone'), location: fd.get('location'), social: { instagram: fd.get('instagram'), facebook: fd.get('facebook') } } });
+      await call('/pages/' + pg.slug, { method: 'PUT', body: { title: fd.get('title'), intro: fd.get('intro'), body: fd.get('body'), photoId: photo ? photo.id : null } });
+    }, contact ? 'Contact page saved' : 'About page saved');
+  });
+  return form;
+}
+function panelPages() {
+  const get = sl => S.pages.find(p => p.slug === sl);
+  return h('section', {},
+    h('h1', {}, 'About & Contact'),
+    h('p', { class: 'muted' }, 'Each page appears in the site menu once you save it.'),
+    pageEditor(get('about')), pageEditor(get('contact')));
+}
+
 // ---------- site details ----------
 function panelSite() {
   const s = S.site || { social: {} };
@@ -244,16 +313,12 @@ function panelSite() {
     h('h1', {}, 'Site details'),
     field('Name', input('name', s.name, { required: true, maxlength: 80 }), 'Shown at the top of every page and on the home page.'),
     field('Tagline', input('tagline', s.tagline, { maxlength: 200 }), 'One line under your name on the home page.'),
-    field('Email', input('email', s.email, { type: 'email', maxlength: 200 }), 'Shown in the footer.'),
-    field('Location', input('location', s.location, { maxlength: 120 })),
-    field('Instagram link', input('instagram', s.social.instagram, { type: 'url', placeholder: 'https://www.instagram.com/…' })),
-    field('Facebook page link', input('facebook', s.social.facebook, { type: 'url', placeholder: 'https://www.facebook.com/…' })),
+    h('p', { class: 'muted' }, 'Email, phone, location and social links are edited on the Contact page, in About & Contact.'),
     h('div', { class: 'row' }, h('button', { type: 'submit', class: 'b primary' }, 'Save')));
   form.addEventListener('submit', e => {
     e.preventDefault();
     const fd = new FormData(form);
-    act(() => call('/site', { method: 'PUT', body: { name: fd.get('name'), tagline: fd.get('tagline'), email: fd.get('email'), location: fd.get('location'),
-      social: { instagram: fd.get('instagram'), facebook: fd.get('facebook'), facebookShare: s.social.facebookShare || null } } }), 'Site details saved');
+    act(() => call('/site', { method: 'PATCH', body: { name: fd.get('name'), tagline: fd.get('tagline') } }), 'Site details saved');
   });
   return form;
 }

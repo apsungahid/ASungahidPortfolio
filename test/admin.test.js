@@ -374,3 +374,41 @@ describe('categories, albums, featured, site, export', () => {
     } finally { s.cleanup(); }
   });
 });
+
+describe('About & Contact pages, site patch', () => {
+  test('pages: defaults until saved, save with photo, validation, hide', async () => {
+    const s = await setup();
+    try {
+      const T = r => r.set('X-CSRF-Token', s.token);
+      const list = (await s.agent.get('/api/admin/pages').expect(200)).body;
+      assert.deepEqual(list.map(p => [p.slug, p.title, p.saved]), [['about', 'About', false], ['contact', 'Contact', false]]);
+      const saved = (await T(s.agent.put('/api/admin/pages/about')).send({ title: 'About me', intro: 'Hi.', body: 'Text', photoId: 1 }).expect(200)).body;
+      assert.equal(saved.saved, true); assert.equal(saved.photo.title, 'Whale shark');
+      assert.equal((await request(s.app).get('/api/pages/about')).body.title, 'About me');
+      for (const bad of [{ title: '' }, { title: 'x', photoId: 999 }, { title: 'x', html: '<b>' }, { title: 'x'.repeat(81) }]) {
+        await T(s.agent.put('/api/admin/pages/about')).send(bad).expect(400);
+      }
+      await T(s.agent.put('/api/admin/pages/blog')).send({ title: 'Blog' }).expect(400);
+      await T(s.agent.delete('/api/admin/pages/about')).expect(204);
+      await request(s.app).get('/api/pages/about').expect(404);
+      await request(s.app).put('/api/admin/pages/about').send({ title: 'x' }).expect(401);
+    } finally { s.cleanup(); }
+  });
+
+  test('site PATCH changes only the fields sent, merges social links, and checks the phone', async () => {
+    const s = await setup();
+    try {
+      const T = r => r.set('X-CSRF-Token', s.token);
+      const out = (await T(s.agent.patch('/api/admin/site')).send({ phone: '+63 912 345 6789', social: { facebook: 'https://www.facebook.com/x' } }).expect(200)).body;
+      assert.equal(out.phone, '+63 912 345 6789'); assert.equal(out.name, 'Test Studio'); assert.equal(out.email, 'hello@example.test');
+      assert.deepEqual(out.social, { instagram: 'https://www.instagram.com/x', facebook: 'https://www.facebook.com/x', facebookShare: null });
+      await T(s.agent.patch('/api/admin/site')).send({ phone: 'call me' }).expect(400);
+      await T(s.agent.patch('/api/admin/site')).send({ name: '' }).expect(400);
+      // PUT without a phone keeps it
+      await T(s.agent.put('/api/admin/site')).send({ name: 'New', tagline: null, email: null, location: null }).expect(200);
+      assert.equal((await request(s.app).get('/api/site')).body.phone, '+63 912 345 6789');
+    } finally { s.cleanup(); }
+    const e = await setup({ seed: false });
+    try { await e.agent.patch('/api/admin/site').set('X-CSRF-Token', e.token).send({ phone: '123' }).expect(409); } finally { e.cleanup(); }
+  });
+});
