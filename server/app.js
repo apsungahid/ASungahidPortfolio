@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { publicRoutes } from './routes/public.js';
 import { adminRoutes } from './routes/admin.js';
 import { publicContentRoutes, adminContentRoutes } from './content.js';
+import { pageMeta } from './meta.js';
 import { sessionMiddleware, authRoutes, requireAdmin, csrf } from './auth.js';
 
 export function createApp({ config, db }) {
@@ -53,16 +54,21 @@ export function createApp({ config, db }) {
   // Derivatives only; originals in data/uploads are never served. Filenames are content-unique.
   app.use('/media', express.static(config.mediaDir, { index: false, dotfiles: 'deny', immutable: true, maxAge: '365d', fallthrough: true }));
 
-  app.use(express.static(config.publicDir, { index: 'index.html', maxAge: config.isProd ? '1h' : 0 }));
+  // Page addresses. The public pages share index.html (the script reads the path), with a head written
+  // for each address (title, description, link-preview tags) and a 404 status for addresses that do not exist.
+  const meta = pageMeta(db, config);
+  const publicPage = (req, res) => { const { status, html } = meta.render(req.path); res.status(status).set('Cache-Control', 'no-cache').type('html').send(html); };
+  app.get(['/', '/index.html'], publicPage);
+  app.get('/sitemap.xml', (req, res) => res.set('Cache-Control', 'no-cache').type('application/xml').send(meta.sitemap()));
+  app.get('/robots.txt', (req, res) => res.set('Cache-Control', 'no-cache').type('text/plain').send(meta.robots()));
 
-  // Page addresses. The public pages share index.html (the script reads the path); the admin has its own page.
-  const page = file => (req, res) => res.sendFile(path.join(config.publicDir, file), { headers: { 'Cache-Control': 'no-cache' } });
-  app.get(['/gallery', '/gallery/:slug', '/stories', '/stories/:slug', '/awards', '/about', '/contact'], page('index.html'));
-  app.get('/admin', page('admin.html'));
-  // Any other page address: the site's own "not found" page, with a real 404 status.
+  app.use(express.static(config.publicDir, { index: false, maxAge: config.isProd ? '1h' : 0 }));
+
+  app.get('/admin', (req, res) => res.sendFile(path.join(config.publicDir, 'admin.html'), { headers: { 'Cache-Control': 'no-cache' } }));
+  // Every other page address (gallery, albums, stories, awards, about, contact, and unknown ones).
   app.use((req, res, next) => {
     if (req.method !== 'GET' || !req.accepts('html') || path.extname(req.path)) return next();
-    res.status(404).sendFile(path.join(config.publicDir, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } });
+    publicPage(req, res);
   });
 
   // eslint-disable-next-line no-unused-vars
