@@ -1,8 +1,10 @@
 // Home: a full-screen slideshow of the featured photos (chosen and ordered in the admin),
-// with the site name, tagline and a "View gallery" button on top.
-import { h, api, photoImg, reducedMotion } from './util.js';
+// with the site name, tagline and a "View gallery" button on top. Every 10 s the next photo fades in
+// while each photo slowly zooms and drifts (a Ken Burns effect); hovering or focusing pauses both.
+import { h, api, photoImg } from './util.js';
 
-const INTERVAL = 6000;
+const INTERVAL = 10000;
+const FADE = 1800; // keep in step with .slide's opacity transition
 
 export async function renderHome(root, ctx) {
   let photos = await api('/api/featured');
@@ -11,7 +13,7 @@ export async function renderHome(root, ctx) {
   ctx.setTitle('');
   const s = ctx.site;
 
-  const slides = photos.map((p, i) => h('figure', { class: 'slide' + (i === 0 ? ' on' : ''), 'aria-hidden': String(i !== 0) },
+  const slides = photos.map((p, i) => h('figure', { class: 'slide kb' + (i % 4) + (i === 0 ? ' on' : ''), 'aria-hidden': String(i !== 0) },
     photoImg(p, { sizes: '100vw', eager: i === 0 })));
   const caption = h('p', { class: 'slide-cap', 'aria-live': 'polite' });
   const dots = photos.length > 1 ? h('div', { class: 'dots', role: 'group', 'aria-label': 'Choose a photo' },
@@ -20,13 +22,20 @@ export async function renderHome(root, ctx) {
   let cur = 0, timer = 0, paused = false;
   function show(i) {
     if (!slides.length) return;
+    const prev = cur;
     cur = (i + slides.length) % slides.length;
-    slides.forEach((el, k) => { el.classList.toggle('on', k === cur); el.setAttribute('aria-hidden', String(k !== cur)); });
+    slides.forEach((el, k) => {
+      // The photo going out keeps its zoom while it fades, then resets.
+      if (k === prev && k !== cur) { el.classList.add('was'); setTimeout(() => el.classList.remove('was'), FADE + 100); }
+      if (k === cur) { el.classList.remove('was'); el.classList.remove('on'); void el.offsetWidth; } // restart the zoom
+      el.classList.toggle('on', k === cur); el.setAttribute('aria-hidden', String(k !== cur));
+    });
     if (dots) [...dots.children].forEach((b, k) => b.setAttribute('aria-current', String(k === cur)));
     const p = photos[cur];
     caption.textContent = p ? [p.title, p.location, p.year].filter(Boolean).join(' · ') : '';
   }
-  const auto = () => slides.length > 1 && !reducedMotion() && !paused && !document.hidden;
+  // With "reduce motion" on (an OS setting) the photos still change, by a plain fade without the zoom (see site.css).
+  const auto = () => slides.length > 1 && !paused && !document.hidden;
   function restart() { clearInterval(timer); timer = setInterval(() => { if (auto()) show(cur + 1); }, INTERVAL); }
 
   const hero = h('section', { class: 'home', 'aria-label': 'Featured photographs' },
@@ -37,10 +46,11 @@ export async function renderHome(root, ctx) {
       s.tagline ? h('p', { class: 'tagline' }, s.tagline) : null,
       h('a', { class: 'btn', href: '/gallery' }, 'View gallery')),
     h('div', { class: 'home-bar' }, caption, dots));
-  hero.addEventListener('mouseenter', () => { paused = true; });
-  hero.addEventListener('mouseleave', () => { paused = false; });
-  hero.addEventListener('focusin', () => { paused = true; });
-  hero.addEventListener('focusout', () => { paused = false; });
+  const pause = on => { paused = on; hero.classList.toggle('paused', on); if (!on) restart(); };
+  hero.addEventListener('mouseenter', () => pause(true));
+  hero.addEventListener('mouseleave', () => pause(false));
+  hero.addEventListener('focusin', () => pause(true));
+  hero.addEventListener('focusout', () => pause(false));
 
   root.replaceChildren(hero);
   show(0); restart();

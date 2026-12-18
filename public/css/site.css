@@ -46,7 +46,7 @@ body.is-home .foot { display: none; }
 /* home slideshow */
 .home { position: relative; height: 100vh; height: 100svh; min-height: 480px; overflow: hidden; background: #000; }
 .slides, .slide { position: absolute; inset: 0; margin: 0; }
-.slide { opacity: 0; transition: opacity 1.4s ease; }
+.slide { opacity: 0; transition: opacity 1.8s ease-in-out; overflow: hidden; }
 .slide.on { opacity: 1; }
 .slide img, .slide .ph { width: 100%; height: 100%; object-fit: cover; }
 .slide img.whole { object-fit: contain; }
@@ -57,7 +57,20 @@ body.is-home .foot { display: none; }
 .tagline { font-size: clamp(1rem, 2vw, 1.25rem); color: rgba(255, 255, 255, .85); max-width: 40ch; margin-bottom: 8px; }
 .home-bar { position: absolute; left: var(--gut); right: var(--gut); bottom: 28px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .slide-cap { font: 500 .72rem var(--mono); letter-spacing: .1em; text-transform: uppercase; color: rgba(255, 255, 255, .7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (prefers-reduced-motion: reduce) { .slide { transition: none; } }
+/* Ken Burns: each photo slowly zooms and drifts while it shows (11.8 s covers the 10 s show and the fade out).
+   Photos marked "always show the whole photo" (.whole) do not zoom, so nothing is cut off. */
+.slide img:not(.whole) { transform-origin: center; will-change: transform; }
+.slide.on img:not(.whole), .slide.was img:not(.whole) { animation: 11.8s linear both; }
+.slide.kb0.on img:not(.whole), .slide.kb0.was img:not(.whole) { animation-name: kb-in-left; }
+.slide.kb1.on img:not(.whole), .slide.kb1.was img:not(.whole) { animation-name: kb-out-right; }
+.slide.kb2.on img:not(.whole), .slide.kb2.was img:not(.whole) { animation-name: kb-in-up; }
+.slide.kb3.on img:not(.whole), .slide.kb3.was img:not(.whole) { animation-name: kb-out-down; }
+.home.paused .slide img { animation-play-state: paused; }
+@keyframes kb-in-left { from { transform: scale(1.02) translate(1.5%, 0); } to { transform: scale(1.14) translate(-1.5%, -1%); } }
+@keyframes kb-out-right { from { transform: scale(1.14) translate(-1.5%, 1%); } to { transform: scale(1.02) translate(1.5%, 0); } }
+@keyframes kb-in-up { from { transform: scale(1.03) translate(0, 1.5%); } to { transform: scale(1.15) translate(1%, -1.5%); } }
+@keyframes kb-out-down { from { transform: scale(1.15) translate(1%, -1.5%); } to { transform: scale(1.03) translate(0, 1%); } }
+@media (prefers-reduced-motion: reduce) { .slide { transition-duration: 1s; } .slide img { animation: none !important; } }
 
 /* gallery: album panels (like icc.dualcrest.com/gallery) */
 .gallery { position: relative; background: #000; }
@@ -138,6 +151,7 @@ body.lb-on { overflow: hidden; }
 .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; padding: 24px var(--gut); border-top: 1px solid var(--line); color: var(--mute); font-size: .85rem; }
 .foot-links { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .foot a { text-decoration: underline; text-underline-offset: 3px; }
+.foot a.foot-admin { text-decoration: none; opacity: .55; } .foot a.foot-admin:hover { opacity: 1; text-decoration: underline; }
 .empty-page { max-width: 640px; margin: 0 auto; padding: 14vh var(--gut); display: grid; gap: 16px; justify-items: start; }
 .empty-page h1 { font: 400 clamp(2.4rem, 6vw, 3.6rem)/1 var(--display); }
 .empty-page p { color: var(--mute); }

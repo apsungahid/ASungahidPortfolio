@@ -35,7 +35,8 @@ const m = ctx.menu, show = k => k === 'home' || k === 'gallery' || (k === 'stori
   $('#foot').replaceChildren(
     h('p', {}, `© ${new Date().getFullYear()} ${s.name}. All photographs are copyrighted.`),
     h('div', { class: 'foot-links' }, links.map(([l, u]) => h('a', { href: u, rel: 'noopener', target: '_blank' }, l)),
-      s.email ? h('a', { href: 'mailto:' + s.email }, s.email) : null));
+      s.email ? h('a', { href: 'mailto:' + s.email }, s.email) : null,
+      h('a', { class: 'foot-admin', href: '/admin' }, 'Admin')));
 }
 
 function notFound(root) {
