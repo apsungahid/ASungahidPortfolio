@@ -29,12 +29,18 @@ test('malformed JSON bodies get a JSON 400, not a stack trace', async () => {
   assert.doesNotMatch(JSON.stringify(res.body), /at .*\.js/);
 });
 
-test('serves the prototype front end from public/', async () => {
+test('serves the site pages at their addresses, the admin page, and a 404 page for unknown addresses', async () => {
   const { app } = makeApp();
-  const html = await request(app).get('/').expect(200).expect('Content-Type', /html/);
-  assert.match(html.text, /<script type="module" src="js\/main.js">/);
-  await request(app).get('/js/main.js').expect(200).expect('Content-Type', /javascript/);
-  await request(app).get('/css/styles.css').expect(200).expect('Content-Type', /css/);
+  for (const p of ['/', '/gallery', '/gallery/gentle-giants']) {
+    const res = await request(app).get(p).expect(200).expect('Content-Type', /html/);
+    assert.match(res.text, /<script type="module" src="\/js\/site.js">/, p);
+  }
+  assert.match((await request(app).get('/admin').expect(200)).text, /<script type="module" src="\/js\/admin.js">/);
+  assert.match((await request(app).get('/no-such-page').expect(404).expect('Content-Type', /html/)).text, /site.js/);
+  await request(app).get('/gallery/a/b').expect(404);
+  await request(app).get('/js/site.js').expect(200).expect('Content-Type', /javascript/);
+  await request(app).get('/css/site.css').expect(200).expect('Content-Type', /css/);
+  await request(app).get('/js/missing.js').expect(404);
 });
 
 test('does not serve project files outside public/', async () => {

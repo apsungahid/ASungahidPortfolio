@@ -9,7 +9,7 @@ test('migrations create every table in the brief', () => {
   const db = openDb(':memory:');
   assert.deepEqual(migrate(db), listMigrations().map(m => m.name));
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").pluck().all();
-  for (const t of ['site', 'categories', 'series', 'photos', 'photo_categories', 'gear_items', 'shoot_plans', 'inquiries', 'admin', 'schema_migrations']) {
+  for (const t of ['site', 'categories', 'albums', 'photos', 'photo_categories', 'gear_items', 'shoot_plans', 'inquiries', 'admin', 'schema_migrations']) {
     assert.ok(tables.includes(t), `missing table ${t}`);
   }
 });
@@ -21,7 +21,8 @@ test('migrate is idempotent', () => {
   assert.equal(db.prepare('SELECT COUNT(*) FROM schema_migrations').pluck().get(), listMigrations().length);
   const cols = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
   assert.ok(cols('site').includes('location'));
-  assert.ok(cols('photos').includes('art_json'));
+  assert.ok(cols('photos').includes('featured_order'));
+  assert.ok(cols('albums').includes('cover_photo_id'));
 });
 
 test('foreign keys are enforced and a photo can sit in several categories', () => {

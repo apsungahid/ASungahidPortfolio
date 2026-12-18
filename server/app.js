@@ -1,12 +1,12 @@
 // Express app wiring. Kept separate from index.js so tests can build an app without listening.
+import path from 'node:path';
 import express from 'express';
 import helmet from 'helmet';
 import { publicRoutes } from './routes/public.js';
 import { adminRoutes } from './routes/admin.js';
 import { sessionMiddleware, authRoutes, requireAdmin, csrf } from './auth.js';
-import { createMailer } from './mail.js';
 
-export function createApp({ config, db, mailer = createMailer(config) }) {
+export function createApp({ config, db }) {
   const app = express();
   app.disable('x-powered-by');
   if (config.isProd) app.set('trust proxy', 'loopback'); // Caddy on the same host
@@ -32,7 +32,6 @@ export function createApp({ config, db, mailer = createMailer(config) }) {
     hsts: config.isProd
   }));
 
-  app.use('/api/admin', express.json({ limit: '1mb' })); // saved plans carry Markdown and structured output
   app.use('/api', express.json({ limit: '100kb' }));
 
   app.get('/api/health', (req, res) => {
@@ -41,7 +40,7 @@ export function createApp({ config, db, mailer = createMailer(config) }) {
     res.status(dbOk ? 200 : 503).json({ ok: dbOk, db: dbOk ? 'ok' : 'unavailable' });
   });
 
-  app.use('/api', publicRoutes(db, { mailer }));
+  app.use('/api', publicRoutes(db));
 
   app.use('/api/admin', sessionMiddleware(config, db), authRoutes(db));
   app.use('/api/admin', requireAdmin, csrf, adminRoutes(db, config));
@@ -52,6 +51,16 @@ export function createApp({ config, db, mailer = createMailer(config) }) {
   app.use('/media', express.static(config.mediaDir, { index: false, dotfiles: 'deny', immutable: true, maxAge: '365d', fallthrough: true }));
 
   app.use(express.static(config.publicDir, { index: 'index.html', maxAge: config.isProd ? '1h' : 0 }));
+
+  // Page addresses. The public pages share index.html (the script reads the path); the admin has its own page.
+  const page = file => (req, res) => res.sendFile(path.join(config.publicDir, file), { headers: { 'Cache-Control': 'no-cache' } });
+  app.get(['/gallery', '/gallery/:slug'], page('index.html'));
+  app.get('/admin', page('admin.html'));
+  // Any other page address: the site's own "not found" page, with a real 404 status.
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || !req.accepts('html') || path.extname(req.path)) return next();
+    res.status(404).sendFile(path.join(config.publicDir, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } });
+  });
 
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {

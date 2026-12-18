@@ -3,6 +3,30 @@
 A responsive photographer portfolio with a built-in Photography Assistant, a booking form and a private photographer studio.
 This file is the project brief. Read it fully before changing anything, and keep it updated as decisions change.
 
+## 0. Current direction: the simple site (owner's decision, 18 Dec 2026)
+
+**This section overrides everything below where they differ.** The first build (Phases 1-5) was too complicated to start with. The owner chose to keep the engine (sign-in, CSRF, uploads, image pipeline, SQLite, migrations) and rebuild the pages and admin simply. The removed features (Assistant, Gear & Rates, booking form, saved plans, the old Studio and the old front end) are kept on the `phase-5-assistant` branch. Their tables stay in the database unused. Work happens on the `simple-site` branch.
+
+**Pages (public, real addresses, one `index.html`; `public/js/site.js` routes by path):**
+- `/` Home: a full-screen slideshow of the featured photos (crossfade every 6 s, dots, pauses on hover or focus, does not move when the visitor prefers reduced motion). It shows the site name, the tagline and a "View gallery" button. With nothing featured, it shows the newest photos.
+- `/gallery` Gallery, modelled on hipa.ae/gallery: tall full-height album panels in a sideways scroll-snap carousel (3 visible on wide screens, 2 under 1100px, about 1 on phones), each showing the year and an uppercase title, with dots and arrow buttons underneath.
+- `/gallery/<album-slug>` Album: a banner (dimmed cover, title, year, number of photos, description, "All galleries"), category tabs (All plus the categories its photos use; `?category=` keeps the choice), a two-column grid of rounded 3:2 tiles (one column on phones), and a full-screen viewer (arrows, keys, swipe, Escape).
+- Any other address: the site's "Page not found" page with a real 404 status.
+- `/admin` (own page, `public/admin.html` + `js/admin.js`): sign in, then tabs for Home slideshow (choose and order featured photos), Albums (create, edit title/year/description/cover, reorder, delete), Photos (upload with album and categories, edit, delete), Categories, and Site details (name, tagline, email, location, Instagram, Facebook).
+
+**Data (migration 005):** `series` became `albums` with a `cover_photo_id` (the cover must be a photo in that album; with none chosen, the album's first photo that is not crop-locked is used). `photos.series_id` became `album_id`, and `photos.hero` became `featured`, with a `featured_order`. A photo belongs to at most one album and has any number of categories, which are optional. Albums with no photos are hidden from visitors.
+
+**API:** public `GET /api/site`, `/api/featured`, `/api/albums`, `/api/albums/:slug` (the album, its photos and the categories they use), `/api/photos?album=&category=`, `/api/categories`. Admin: photos (upload, PATCH, DELETE, reorder), `PUT /api/admin/featured` (the whole slideshow list in order), albums CRUD and reorder, categories CRUD and reorder, `PUT /api/admin/site` (name, tagline, email, location, social links), and export.
+
+**Rules that still hold:** never crop a photo marked "always show the whole photo" (`lock_crop`; class `.whole`, `object-fit: contain`); every request is validated on the server; no secrets in `public/`; no `innerHTML` with user data (the `h()` helper only inserts text).
+
+**Demo content:** `npm run seed` now generates real placeholder images (sky, sun and hills) through the same image pipeline, in 5 albums with 18 photos. `--reset` deletes the site, albums, categories and photos, including the files of real uploads. Never run it on the real database.
+
+**Next steps (agreed with the owner):**
+1. ~~Home, Gallery, Album and the admin.~~ Done.
+2. About (story and portrait photo) and Contact (email, phone, location and social links, no form), both edited in the admin.
+3. Stories (photo essays: title, text and photos) and Awards & features (year, title, optional photo and link), both edited in the admin.
+
 ## 1. Goal and status
 
 - **Goal:** turn the working prototype (a single-page Claude artifact using a hosted key-value db) into a self-hosted Node.js + SQLite app, deployed to DigitalOcean.
@@ -12,7 +36,6 @@ This file is the project brief. Read it fully before changing anything, and keep
   - Instagram: https://www.instagram.com/apsungahid
   - Facebook: https://www.facebook.com/apsungahidstories and https://www.facebook.com/share/1AF8MPJDG9/
 - **Reference sites for the gallery:** https://hipa.ae/gallery and https://icc.dualcrest.com/gallery (the owner's own site). Entry view is tall category panels in a horizontal carousel with a "N photographs" label and a serif category name. Clicking a panel opens that category (hero banner, "All galleries" button, underlined tab row, photo grid).
-  - **Changed by the owner (18 Dec 2026):** the entry view is now a grid of category cover cards (all visible at once, plus an "All photographs" card), and a category shows its photos in justified rows (equal-height rows, every frame at its own ratio, never cropped). One layout only; the Carousel / Natural / Grid switcher and the series dropdown are gone.
 
 ## 2. Stack (decided)
 
@@ -38,7 +61,6 @@ Keep dependencies few. Ask before adding any that is not listed above.
 - Type: Instrument Serif (display), Hanken Grotesk (body), DM Mono (labels). Self-host the fonts in production instead of using the Google Fonts CDN.
 - **Never crop protected frames.** A photo with `lock_crop = 1` is shown with `object-fit: contain` everywhere: panels, grid, lightbox. Preserve every photo's aspect ratio.
 - Top nav is exactly: Work, Galleries, Assistant (opens the side drawer), Gear & Rates, Inquire. A "Studio" link for the admin sits apart from these.
-  - **For now (owner's decision, 18 Dec 2026):** the site is only a showcase of the photographs. Assistant, Gear & Rates and Inquire are switched off in `public/js/features.js`, so the nav is Work, Galleries and Studio. Their files, API routes and tables are kept; set a flag to `true` to bring one back. Current focus: the galleries.
 - Accessible: visible focus, keyboard-operable carousel and lightbox, `prefers-reduced-motion` respected, real alt text on every photo.
 
 ## 4. Data model (SQLite)
@@ -360,8 +382,8 @@ npm test               # node --test
   - "Ask Claude" is replaced by "Copy as prompt" (instruction + output as plain text). No AI calls or keys in the browser. `util.cap` and the `window.claude` hot-reload code in `main.js` are removed.
   - `test/engine.test.js` written from scratch (quote math, gear checks, planner, captions); the prototype had no engine tests.
 - Notes found while porting: `assistant-ui.js` sets `innerHTML` for the engine's SVG diagram (engine output, not user data; review when touching it). On a 390px phone the top nav overflows and "Inquire" is off-screen; fix in Phase 6. `index.html` `<title>` still says "Photographer portfolio and assistant", and the brand link reads "Ines Calloway" until the script runs.
-- **Showcase only (after Phase 5):** `public/js/features.js` holds `assistant`, `inquire` and `gearRates` flags, all `false`. When off: the nav links, the Assistant drawer and button, "Book a shoot" on Work, the attach-to-assistant buttons on tiles and in the lightbox, and Studio's Enquiries and Kit tabs and rate settings are not shown; `#inquire` and `#gear-rates` fall back to Work, and the footer email becomes a `mailto:` link. The server is unchanged: `POST /api/inquiries` and the admin routes still work, so the tests still cover them.
-- **Gallery layout (after showcase-only):** `gstate.cat` is `''` for the cover grid, `'All'` for every photo, or a category name. Covers use `object-fit: cover` except crop-locked leads, which use `contain`. Justified rows are pure CSS (`.jg`): each tile's `flex-grow` and `flex-basis` scale with its aspect ratio (`--r`), so a row shares one height; `.jg::after` stops the last row stretching; row height is `--rh`. The old category panels, carousel and layout switcher code was removed (it is in git history before this change). `SERIES_FILTER = false` in `gallery.js` hides the series dropdown; "View series" on Work still filters by series, and choosing a category clears it. The tile's attach button returning `null` no longer prints "null" in the caption.
+- **Showcase only, then gallery layout (after Phase 5, branch `galleries-showcase`):** a first attempt to simplify by switching features off with flags, then a category cover grid with justified rows. Both were replaced by the simple site (section 0).
+- **Simple site, step 1 (branch `simple-site`):** migration 005 (albums, featured order). New public front end: `index.html`, `css/site.css`, `js/util.js` (h, api, photoImg), `js/site.js` (router, header, footer), `js/home.js`, `js/gallery.js`, `js/lightbox.js`. New admin: `admin.html`, `css/admin.css`, `js/admin.js`. The server serves `/gallery` and `/gallery/:slug` with `index.html`, `/admin` with `admin.html`, and other page addresses with `index.html` and status 404. Removed: the old front end, the gear, enquiry and plan routes, `server/mail.js`, `nodemailer`, and their tests. The SMTP variables in `config.js` are still accepted but unused. Tests use a small fixture (`seedRows` in `test/helpers.js`) instead of the demo seed; the 2 Windows-only test failures are fixed. 56 tests pass.
 
 ## 15. Open questions for the owner
 

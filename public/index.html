@@ -3,35 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Photographer portfolio and assistant</title>
-<meta name="claude:search" content="A photographer's portfolio site with wildlife, portrait, editorial and commercial galleries, a full-screen viewer with EXIF toggle, a booking form, and a side assistant that plans shoots, checks gear, drafts captions and writes quotes. Dark editorial look, contact-sheet details. Also known as a photography portfolio template or photographer website.">
+<title>Apsungahid Stories</title>
+<meta name="description" content="Photography portfolio of Apsungahid Stories.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Hanken+Grotesk:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap">
-<link rel="stylesheet" href="css/styles.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Hanken+Grotesk:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap">
+<link rel="stylesheet" href="/css/site.css">
 </head>
 <body>
-<a class="skip" href="#view">Skip to content</a>
-<div id="page">
-  <header class="top">
-    <a class="mark" id="brand" href="#work">Ines Calloway</a>
-    <nav class="main" aria-label="Main">
-      <a href="#work">Work</a>
-      <a href="#galleries">Galleries</a>
-      <button type="button" id="nav-assistant" aria-pressed="false" aria-controls="assistant">Assistant</button>
-      <a href="#gear-rates">Gear &amp; Rates</a>
-      <a href="#inquire">Inquire</a>
-      <a class="studio-link" href="#studio">Studio</a>
-    </nav>
-  </header>
-  <div id="db-note" role="status" hidden></div>
-  <main id="view" tabindex="-1"></main>
-  <footer class="foot"><p id="foot-note"></p><div id="foot-soc"></div><a id="foot-mail" href="#inquire"></a></footer>
-</div>
-<div id="as-scrim"></div>
-<aside id="assistant" aria-label="Photography assistant" aria-hidden="true"></aside>
-<button type="button" id="as-fab">Assistant</button>
-<div id="toast" role="status" aria-live="polite"></div>
-<script type="module" src="js/main.js"></script>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top" id="top">
+  <a class="brand" id="brand" href="/">Apsungahid Stories</a>
+  <nav class="nav" aria-label="Main">
+    <a href="/">Home</a>
+    <a href="/gallery">Gallery</a>
+  </nav>
+</header>
+<main id="main" tabindex="-1"></main>
+<footer class="foot" id="foot"></footer>
+<script type="module" src="/js/site.js"></script>
 </body>
 </html>

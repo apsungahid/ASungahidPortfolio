@@ -16,7 +16,7 @@ test('production requires a long SESSION_SECRET', () => {
   assert.throws(() => loadConfig({ NODE_ENV: 'production', SESSION_SECRET: 'short' }), /SESSION_SECRET/);
   const c = loadConfig({ NODE_ENV: 'production', SESSION_SECRET: 'x'.repeat(32), DATA_DIR: '/var/lib/portfolio' });
   assert.equal(c.isProd, true);
-  assert.equal(c.dataDir, '/var/lib/portfolio');
+  assert.equal(c.dataDir, path.resolve('/var/lib/portfolio')); // absolute paths are kept (on Windows, on the current drive)
 });
 
 test('rejects a bad port and a bad public URL', () => {

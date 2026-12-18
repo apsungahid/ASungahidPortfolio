@@ -26,7 +26,7 @@ async function setup({ seed = true } = {}) {
   await setAdmin(ctx.db, EMAIL, PASSWORD);
   const agent = request.agent(ctx.app);
   const res = await agent.post('/api/admin/login').send({ email: EMAIL, password: PASSWORD }).expect(200);
-  return { ...ctx, dir, agent, token: res.body.csrfToken, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { ...ctx, dir, agent, token: res.body.csrfToken, cleanup: () => { sharp.cache(false); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } }; // Windows: sharp may still hold a file briefly
 }
 const catId = (db, name) => db.prepare('SELECT id FROM categories WHERE name = ?').pluck().get(name);
 
@@ -190,16 +190,18 @@ describe('upload rejections', () => {
         .attach('files', Buffer.from('<?php echo "hi"; ?>'.repeat(10)), 'evil.jpg').expect(415);
       assert.match(res.body.error, /JPEG, PNG, WebP, AVIF and HEIC/);
       for (const d of ['uploads', 'media', 'tmp']) { const p = path.join(s.dir, d); if (existsSync(p)) assert.deepEqual(readdirSync(p), [], d); }
-      assert.equal(s.db.prepare("SELECT COUNT(*) FROM photos WHERE file != ''").pluck().get(), 0);
+      assert.equal(s.db.prepare('SELECT COUNT(*) FROM photos').pluck().get(), 4, 'no new rows');
     } finally { s.cleanup(); }
   });
 
-  test('requires a category, a known category id and at least one file', async () => {
+  test('categories are optional; unknown categories or albums and missing files are refused', async () => {
     const s = await setup();
     try {
       const img = await jpeg(400, 300);
-      await s.agent.post('/api/admin/photos').set('X-CSRF-Token', s.token).attach('files', img, 'a.jpg').expect(400);
+      const p = (await s.agent.post('/api/admin/photos').set('X-CSRF-Token', s.token).field('albumId', '1').attach('files', img, 'a.jpg').expect(201)).body.photos[0];
+      assert.deepEqual(p.categories, []); assert.equal(p.albumSlug, 'gentle-giants');
       await s.agent.post('/api/admin/photos').set('X-CSRF-Token', s.token).field('categoryIds[]', '9999').attach('files', img, 'a.jpg').expect(400);
+      await s.agent.post('/api/admin/photos').set('X-CSRF-Token', s.token).field('albumId', '9999').attach('files', img, 'a.jpg').expect(400);
       await s.agent.post('/api/admin/photos').set('X-CSRF-Token', s.token).field('categoryIds[]', '1').expect(400);
       await s.agent.post('/api/admin/photos').set('X-CSRF-Token', s.token).field('categoryIds[]', '1').attach('other', img, 'a.jpg').expect(400);
     } finally { s.cleanup(); }
@@ -230,18 +232,20 @@ describe('photo edit and delete', () => {
   test('PATCH updates fields and categories; validation errors are 400; unknown ids are 404', async () => {
     const s = await setup();
     try {
-      const pid = s.db.prepare("SELECT id FROM photos WHERE title = 'Fox in snow-melt'").pluck().get();
+      const pid = 3;
       const res = await s.agent.patch('/api/admin/photos/' + pid).set('X-CSRF-Token', s.token)
-        .send({ title: 'Fox, melt', alt: 'A red fox on grey snow', categoryIds: [catId(s.db, 'Wildlife'), catId(s.db, 'Landscape')], lockCrop: true, hero: true, tags: ['fox', 'fox', 'winter'], exif: { iso: 800, wb: '' }, seriesId: null }).expect(200);
+        .send({ title: 'Fox, melt', alt: 'A red fox on grey snow', categoryIds: [catId(s.db, 'Wildlife'), catId(s.db, 'Landscape')], lockCrop: true, featured: true, tags: ['fox', 'fox', 'winter'], exif: { iso: 800, wb: '' }, albumId: null }).expect(200);
       assert.equal(res.body.title, 'Fox, melt');
       assert.deepEqual(res.body.categories, ['Wildlife', 'Landscape']);
       assert.equal(res.body.lockCrop, true);
       assert.deepEqual(res.body.tags, ['fox', 'winter']);
       assert.deepEqual(res.body.exif, { iso: 800 });
-      assert.equal(res.body.seriesId, null);
+      assert.equal(res.body.albumId, null);
+      assert.equal(res.body.featured, true);
+      assert.equal(res.body.featuredOrder, 2, 'newly featured photos go to the end of the slideshow');
       const l = (await request(s.app).get('/api/photos?category=landscape')).body.map(p => p.id);
       assert.ok(l.includes(pid));
-      for (const bad of [{ categoryIds: [] }, { categoryIds: [999] }, { title: '' }, { color: 'red' }, { lockCrop: 'yes' }, { seriesId: 999 }, { year: 1500 }]) {
+      for (const bad of [{ categoryIds: [999] }, { title: '' }, { color: 'red' }, { lockCrop: 'yes' }, { albumId: 999 }, { year: 1500 }, { hero: true }]) {
         await s.agent.patch('/api/admin/photos/' + pid).set('X-CSRF-Token', s.token).send(bad).expect(400);
       }
       await s.agent.patch('/api/admin/photos/99999').set('X-CSRF-Token', s.token).send({ title: 'x' }).expect(404);
@@ -277,13 +281,13 @@ describe('photo edit and delete', () => {
     const s = await setup();
     try {
       const list = (await s.agent.get('/api/admin/photos').expect(200)).body;
-      assert.ok(list[0].notes.length > 0);
+      assert.equal(list[0].notes, 'private note');
       assert.equal('file' in list[0], true);
     } finally { s.cleanup(); }
   });
 });
 
-describe('categories, series, gear, site, export', () => {
+describe('categories, albums, featured, site, export', () => {
   test('categories: create, rename, reorder, refuse duplicates and deleting non-empty ones', async () => {
     const s = await setup();
     try {
@@ -305,34 +309,41 @@ describe('categories, series, gear, site, export', () => {
     } finally { s.cleanup(); }
   });
 
-  test('series: CRUD; deleting a series keeps its photos', async () => {
+  test('albums: CRUD, cover must be one of its photos, reorder; deleting keeps its photos', async () => {
     const s = await setup();
     try {
       const T = r => r.set('X-CSRF-Token', s.token);
-      const ser = (await T(s.agent.post('/api/admin/series')).send({ title: 'Night Market', year: 2026, blurb: 'Placeholder' }).expect(201)).body;
-      assert.equal(ser.slug, 'night-market');
-      await T(s.agent.post('/api/admin/series')).send({ title: '' }).expect(400);
-      const up = (await T(s.agent.patch('/api/admin/series/' + ser.id)).send({ blurb: '' }).expect(200)).body;
-      assert.equal(up.blurb, null);
-      const estuary = s.db.prepare("SELECT id FROM series WHERE slug = 'estuary-hours'").pluck().get();
-      const before = s.db.prepare('SELECT COUNT(*) FROM photos').pluck().get();
-      await T(s.agent.delete('/api/admin/series/' + estuary)).expect(204);
-      assert.equal(s.db.prepare('SELECT COUNT(*) FROM photos').pluck().get(), before);
-      assert.equal(s.db.prepare('SELECT COUNT(*) FROM photos WHERE series_id = ?').pluck().get(estuary), 0);
+      const a = (await T(s.agent.post('/api/admin/albums')).send({ title: 'Night Market', year: 2026, blurb: 'Placeholder' }).expect(201)).body;
+      assert.equal(a.slug, 'night-market'); assert.equal(a.count, 0); assert.equal(a.cover, null);
+      await T(s.agent.post('/api/admin/albums')).send({ title: '' }).expect(400);
+      assert.ok((await s.agent.get('/api/admin/albums').expect(200)).body.some(x => x.id === a.id), 'admin sees empty albums');
+      assert.ok(!(await request(s.app).get('/api/albums')).body.some(x => x.id === a.id), 'public does not');
+      const up = (await T(s.agent.patch('/api/admin/albums/' + a.id)).send({ blurb: '', title: 'Night Market Cebu' }).expect(200)).body;
+      assert.equal(up.blurb, null); assert.equal(up.slug, 'night-market-cebu');
+      const cov = (await T(s.agent.patch('/api/admin/albums/1')).send({ coverPhotoId: 2 }).expect(200)).body;
+      assert.equal(cov.cover.title, 'Reef');
+      await T(s.agent.patch('/api/admin/albums/1')).send({ coverPhotoId: 3 }).expect(400); // photo 3 is in another album
+      await T(s.agent.post('/api/admin/albums/reorder')).send({ ids: [2, 1] }).expect(204);
+      assert.deepEqual((await request(s.app).get('/api/albums')).body.map(x => x.id), [2, 1]);
+      await T(s.agent.delete('/api/admin/albums/1')).expect(204);
+      assert.equal(s.db.prepare('SELECT COUNT(*) FROM photos').pluck().get(), 4);
+      assert.equal(s.db.prepare('SELECT album_id FROM photos WHERE id = 1').pluck().get(), null);
+      await T(s.agent.delete('/api/admin/albums/1')).expect(404);
     } finally { s.cleanup(); }
   });
 
-  test('gear: CRUD with flattened data; bad kind is rejected', async () => {
+  test('featured: PUT sets the slideshow list and order; photos left out stop being featured', async () => {
     const s = await setup();
     try {
       const T = r => r.set('X-CSRF-Token', s.token);
-      const g = (await T(s.agent.post('/api/admin/gear')).send({ kind: 'lens', name: 'Placeholder 50mm', data: { mount: 'E', fMin: 50, fMax: 50, oss: false, tc: [] } }).expect(201)).body;
-      assert.equal(g.fMin, 50); assert.equal(g.kind, 'lens');
-      const up = (await T(s.agent.patch('/api/admin/gear/' + g.id)).send({ name: 'Placeholder 50mm f/1.8' }).expect(200)).body;
-      assert.equal(up.mount, 'E');
-      await T(s.agent.post('/api/admin/gear')).send({ kind: 'drone', name: 'x' }).expect(400);
-      await T(s.agent.post('/api/admin/gear')).send({ kind: 'lens', name: 'x', data: { 'bad key': 1 } }).expect(400);
-      await T(s.agent.delete('/api/admin/gear/' + g.id)).expect(204);
+      const list = (await T(s.agent.put('/api/admin/featured')).send({ ids: [3, 1] }).expect(200)).body;
+      assert.deepEqual(list.map(p => p.id), [3, 1]);
+      assert.deepEqual((await request(s.app).get('/api/featured')).body.map(p => p.title), ['Ridge', 'Whale shark']);
+      assert.equal(s.db.prepare('SELECT featured FROM photos WHERE id = 2').pluck().get(), 0);
+      await T(s.agent.put('/api/admin/featured')).send({ ids: [999] }).expect(400);
+      await T(s.agent.put('/api/admin/featured')).send({ ids: [1, 1] }).expect(400);
+      await T(s.agent.put('/api/admin/featured')).send({ ids: [] }).expect(200);
+      assert.deepEqual((await request(s.app).get('/api/featured')).body, []);
     } finally { s.cleanup(); }
   });
 
@@ -340,16 +351,11 @@ describe('categories, series, gear, site, export', () => {
     const s = await setup({ seed: false });
     try {
       const T = r => r.set('X-CSRF-Token', s.token);
-      const site = { name: 'Apsungahid Stories', tagline: '', email: 'hello@example.test', location: '', social: { instagram: 'https://www.instagram.com/apsungahid', facebook: '', facebookShare: null },
-        currency: 'php', depositPct: 30, rushPct: 25, turnaroundDays: 10,
-        rates: [{ key: 'portrait', label: 'Portrait session', base: 5000, baseHours: 2, baseImages: 20, hour: 1500, image: 200, note: '' }],
-        usage: [{ key: 'personal', label: 'Personal use', mult: 1 }], travel: [{ key: 'local', label: 'Local', fee: 0 }] };
+      const site = { name: 'Apsungahid Stories', tagline: '', email: 'hello@example.test', location: '', social: { instagram: 'https://www.instagram.com/apsungahid', facebook: '', facebookShare: null } };
       const saved = (await T(s.agent.put('/api/admin/site')).send(site).expect(200)).body;
-      assert.equal(saved.currency, 'PHP');
       assert.equal(saved.tagline, null);
-      assert.equal((await request(s.app).get('/api/site')).body.rates[0].base, 5000);
-      for (const bad of [{ ...site, currency: 'Peso' }, { ...site, social: { instagram: 'http://insecure.example' } }, { ...site, rates: [] },
-        { ...site, rates: [site.rates[0], site.rates[0]] }, { ...site, depositPct: 150 }, { ...site, email: 'nope' }, { ...site, extra: 1 }]) {
+      assert.equal((await request(s.app).get('/api/site')).body.social.instagram, 'https://www.instagram.com/apsungahid');
+      for (const bad of [{ ...site, name: '' }, { ...site, social: { instagram: 'http://insecure.example' } }, { ...site, email: 'nope' }, { ...site, currency: 'PHP' }]) {
         await T(s.agent.put('/api/admin/site')).send(bad).expect(400);
       }
     } finally { s.cleanup(); }
@@ -360,7 +366,8 @@ describe('categories, series, gear, site, export', () => {
     try {
       const res = await s.agent.get('/api/admin/export').expect(200);
       assert.match(res.headers['content-disposition'], /attachment; filename="portfolio-export-/);
-      assert.equal(res.body.photos.length, 16);
+      assert.equal(res.body.photos.length, 4);
+      assert.equal(res.body.albums.length, 3);
       assert.equal(res.body.schemaVersion, listMigrations().at(-1).version);
       assert.doesNotMatch(res.text, /argon2|password_hash|pf\.sid|"sess"/);
       await request(s.app).get('/api/admin/export').expect(401);
