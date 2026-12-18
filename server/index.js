@@ -12,7 +12,15 @@ const applied = migrate(db);
 if (applied.length) console.log(`Applied migrations: ${applied.join(', ')}`);
 
 const app = createApp({ config, db });
-const server = app.listen(config.port, config.host, () => {
+// Express 5 passes a failed listen (such as a port already in use) to this callback instead of throwing.
+const server = app.listen(config.port, config.host, err => {
+  if (err) {
+    console.error(err.code === 'EADDRINUSE'
+      ? `Port ${config.port} is already in use: the site is probably already running in another terminal (stop it with Ctrl-C there), or set PORT to use another port.`
+      : `Could not start: ${err.message}`);
+    db.close();
+    process.exit(1);
+  }
   console.log(`Portfolio listening on http://${config.host}:${config.port} (${config.env})`);
 });
 
