@@ -3,11 +3,14 @@
 // and ordered in the admin) lifts out of the collage, grows on top at full brightness, and later drops
 // back into its place as the next one rises. Featured photos take turns in a random order.
 // Hovering the enlarged photo pauses; clicking it opens the viewer; clicking a collage photo enlarges it.
+// The grow and shrink play for everyone (owner's decision); with "reduce motion" on they are slower and
+// gentler, and the collage does not drift (site.css).
 import { h, api, photoImg, reducedMotion } from './util.js';
 import { openLightbox } from './lightbox.js';
 
 const INTERVAL = 10000;
-const MOVE = 1100; // keep in step with .spot's transform transition in site.css
+// Keep in step with .spot's transform transition in site.css (slower with reduce motion).
+const moveMs = () => (reducedMotion() ? 1700 : 1100);
 const GAP = 6;
 
 const shuffle = list => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -72,9 +75,9 @@ export async function renderHome(root, ctx) {
   function dismiss(c) {
     const { fig, tile, box } = c;
     fig.classList.remove('up');
-    if (reducedMotion() || !tile.isConnected) fig.style.opacity = '0';
-    else fig.style.transform = lookLike(rectIn(tile), box); // flies back into its place, dimming as it goes
-    setTimeout(() => { fig.remove(); tile.classList.remove('lifted'); }, MOVE);
+    if (!tile.isConnected) fig.style.opacity = '0';
+    else fig.style.transform = lookLike(rectIn(tile), box); // shrinks back into its place, dimming as it goes
+    setTimeout(() => { fig.remove(); tile.classList.remove('lifted'); }, moveMs());
   }
   async function spotlight(tile) {
     if (busy || (cur && cur.tile === tile)) return;
@@ -89,14 +92,12 @@ export async function renderHome(root, ctx) {
     fig.addEventListener('mouseenter', () => { paused = true; });
     fig.addEventListener('mouseleave', () => { paused = false; });
     place(fig, box);
-    const still = reducedMotion();
-    if (still) fig.style.opacity = '0';
-    else fig.style.transform = lookLike(rectIn(tile), box);
+    fig.style.transform = lookLike(rectIn(tile), box); // starts exactly over its collage tile
     if (cur) dismiss(cur);
     layer.append(fig);
     void fig.offsetWidth; // start from the tile, then animate to the box
     fig.classList.add('up');
-    fig.style.transform = ''; fig.style.opacity = '';
+    fig.style.transform = ''; // grows into its place
     tile.classList.add('lifted');
     cur = { fig, tile, box, p };
     caption.textContent = [p.title, p.location, p.year].filter(Boolean).join(' · ');
