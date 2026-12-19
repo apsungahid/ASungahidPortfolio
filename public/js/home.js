@@ -1,7 +1,8 @@
 // Home: a dimmed collage of photos filling the screen, each at its own shape (portrait or landscape),
 // with the site name, tagline and a "View gallery" button. Every 10 s one photo of the collage, chosen at random
 // (each once per round), lifts out of the collage, grows on top at full brightness, and later drops
-// back into its place as the next one rises. The collage holds only the photos chosen in Admin › Home slideshow.
+// back into its place as the next one rises. The photos chosen in Admin › Home slideshow fill the top of the
+// collage (always on screen); gallery photos fill the rest. Any photo on screen may be enlarged.
 // Hovering the enlarged photo pauses; clicking it opens the viewer; clicking a collage photo enlarges it.
 // The grow and shrink play for everyone (owner's decision); with "reduce motion" on they are slower and
 // gentler, and the collage does not drift (site.css).
@@ -11,35 +12,47 @@ import { openLightbox } from './lightbox.js';
 const INTERVAL = 10000;
 // Keep in step with .spot's transform transition in site.css (slower with reduce motion).
 const moveMs = () => (reducedMotion() ? 1700 : 1100);
-const GAP = 6;
 
 const shuffle = list => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const columnsFor = w => (w >= 1200 ? 6 : w >= 900 ? 5 : w >= 600 ? 4 : 3);
 
 export async function renderHome(root, ctx) {
-  // Only the photos chosen in Admin › Home slideshow (repeated to fill the screen); none chosen yet: the newest.
-  const featured = await api('/api/featured');
-  const pool = featured.length ? featured : (await api('/api/photos')).slice(0, 12);
+  // The photos chosen in Admin › Home slideshow come first, so they sit in the top row(s) and are always on
+  // screen; photos from the gallery (photos in an album) fill the rest. None chosen: gallery photos only.
+  const [featured, all] = await Promise.all([api('/api/featured'), api('/api/photos')]);
   if (!ctx.alive()) return;
   ctx.setTitle('');
   const s = ctx.site;
+  const chosen = new Set(featured.map(p => p.id));
+  const pool = [...shuffle(featured), ...shuffle(all.filter(p => p.albumId && !chosen.has(p.id)))].slice(0, Math.max(40, featured.length));
 
-  // Enough tiles to cover the screen (and the slow drift), cycling through the photos in mixed order.
+  // Enough tiles to cover the screen (and the slow drift): every photo once, then repeats in mixed order.
   const W = window.innerWidth, H = window.innerHeight, cols = columnsFor(W);
   const avgTall = pool.length ? pool.reduce((n, p) => n + p.height / p.width, 0) / pool.length : 1;
-  const perColumn = Math.ceil((H * 1.35) / ((W / cols) * avgTall)) + 1;
-  const order = [];
-  while (pool.length && order.length < Math.max(cols * perColumn, pool.length)) order.push(...shuffle(pool));
-  order.length = Math.max(cols * perColumn, pool.length);
+  const want = Math.max(cols * (Math.ceil((H * 1.35) / ((W / cols) * avgTall)) + 1), pool.length);
+  const order = [...pool];
+  while (pool.length && order.length < want) order.push(...shuffle(pool));
+  order.length = Math.min(order.length, want);
 
-  const tiles = order.filter(Boolean).map(p => {
+  const tiles = order.map(p => {
     const t = h('figure', { class: 'tile' }, photoImg(p, { sizes: `${Math.ceil(100 / cols)}vw`, alt: '' }));
     t.style.aspectRatio = `${p.width} / ${p.height}`;
     t.photo = p;
     return t;
   });
-  const collage = h('div', { class: 'collage', 'aria-hidden': 'true' }, tiles);
-  collage.style.columnCount = cols;
+  const collage = h('div', { class: 'collage', 'aria-hidden': 'true' });
+  // Masonry: each tile goes to the shortest column, in order, so the first tiles (the chosen photos) form the top row(s).
+  function layout() {
+    const n = columnsFor(window.innerWidth);
+    const columns = Array.from({ length: n }, () => h('div', { class: 'col' })), height = new Array(n).fill(0);
+    for (const t of tiles) {
+      const k = height.indexOf(Math.min(...height));
+      columns[k].append(t);
+      height[k] += t.photo.height / t.photo.width;
+    }
+    collage.replaceChildren(...columns);
+  }
+  layout();
   const layer = h('div', { class: 'spot-layer' });
   const caption = h('p', { class: 'slide-cap', 'aria-live': 'polite' });
   const hero = h('section', { class: 'home' + (pool.length ? '' : ' empty'), 'aria-label': 'Featured photographs' },
@@ -122,7 +135,7 @@ export async function renderHome(root, ctx) {
   }
   collage.addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) { spotlight(t); schedule(); } });
   collage.style.pointerEvents = 'auto';
-  const onResize = () => { if (cur) { cur.box = target(cur.p); place(cur.fig, cur.box); } collage.style.columnCount = columnsFor(window.innerWidth); };
+  const onResize = () => { if (cur) { cur.box = target(cur.p); place(cur.fig, cur.box); } if (columnsFor(window.innerWidth) !== collage.children.length) layout(); };
   window.addEventListener('resize', onResize);
 
   root.replaceChildren(hero);

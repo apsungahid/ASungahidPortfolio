@@ -109,7 +109,8 @@ function panelHome() {
   const save = list => act(() => call('/featured', { method: 'PUT', body: { ids: list } }), 'Slideshow saved');
   return h('section', {},
     h('h1', {}, 'Home slideshow'),
-    featured.length ? null : h('p', { class: 'muted' }, 'None chosen yet, so the home page shows your newest photos.'),
+    h('p', { class: 'muted' }, 'The home page is a collage of your photos. The ones chosen here always sit at the top, where they are always seen; photos from your gallery fill the rest. Every 10 seconds a photo from the collage, picked at random, grows out of its place to be seen large, then shrinks back as the next one grows. ',
+      featured.length ? '' : 'None chosen yet, so the collage uses gallery photos only.'),
     featured.length ? h('ol', { class: 'list' }, featured.map((p, i) => h('li', { class: 'item' }, h('span', { class: 'th' }, thumb(p)),
       h('div', { class: 'grow' }, h('b', {}, p.title), h('small', {}, albumName(p.albumId))),
       btn('↑', () => save(move(ids, i, -1)), 'b icon', { 'aria-label': 'Move ' + p.title + ' up', disabled: i === 0 }),

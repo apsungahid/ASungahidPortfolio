@@ -48,8 +48,9 @@ body.is-home .foot { display: none; }
 /* home: a dimmed collage, one photo enlarged on top at a time (js/home.js) */
 .home { position: relative; height: 100vh; height: 100svh; min-height: 480px; overflow: hidden; background: #000; }
 .home.empty { background: radial-gradient(ellipse at 30% 40%, #3a2e22, #000 70%); }
-.collage { position: absolute; left: -6px; right: -6px; top: -6px; column-gap: 6px; animation: collage-drift 140s ease-in-out infinite alternate; }
-.tile { margin: 0 0 6px; break-inside: avoid; overflow: hidden; background: #0c0b09; cursor: zoom-in; }
+.collage { position: absolute; left: -6px; right: -6px; top: -6px; display: flex; gap: 6px; align-items: flex-start; animation: collage-drift 140s ease-in-out infinite alternate; }
+.collage .col { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.tile { margin: 0; overflow: hidden; background: #0c0b09; cursor: zoom-in; }
 .tile img, .tile .ph { width: 100%; height: 100%; object-fit: cover; filter: brightness(.42) saturate(.8); transition: filter .4s; }
 .tile:hover img { filter: brightness(.7) saturate(.9); }
 .tile img.whole { object-fit: contain; }
