@@ -1,58 +1,132 @@
-// Home: a full-screen slideshow of the featured photos (chosen and ordered in the admin),
-// with the site name, tagline and a "View gallery" button on top. Every 10 s the next photo fades in
-// while each photo slowly zooms and drifts (a Ken Burns effect); hovering or focusing pauses both.
-import { h, api, photoImg } from './util.js';
+// Home: a dimmed collage of photos filling the screen, each at its own shape (portrait or landscape),
+// with the site name, tagline and a "View gallery" button. Every 10 s one of the featured photos (chosen
+// and ordered in the admin) lifts out of the collage, grows on top at full brightness, and later drops
+// back into its place as the next one rises. Featured photos take turns in a random order.
+// Hovering the enlarged photo pauses; clicking it opens the viewer; clicking a collage photo enlarges it.
+import { h, api, photoImg, reducedMotion } from './util.js';
+import { openLightbox } from './lightbox.js';
 
 const INTERVAL = 10000;
-const FADE = 1800; // keep in step with .slide's opacity transition
+const MOVE = 1100; // keep in step with .spot's transform transition in site.css
+const GAP = 6;
+
+const shuffle = list => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const columnsFor = w => (w >= 1200 ? 6 : w >= 900 ? 5 : w >= 600 ? 4 : 3);
 
 export async function renderHome(root, ctx) {
-  let photos = await api('/api/featured');
-  if (!photos.length) photos = (await api('/api/photos')).slice(0, 6); // nothing featured yet: show the newest uploads
+  const featured = await api('/api/featured');
+  // A few featured photos would repeat a lot in the collage, so other photos fill it in.
+  const others = featured.length < 16 ? await api('/api/photos') : [];
   if (!ctx.alive()) return;
   ctx.setTitle('');
   const s = ctx.site;
+  const stars = featured.length ? featured : others.slice(0, 8); // nothing featured yet: the newest uploads
+  const pool = [...stars, ...others.filter(p => !stars.some(f => f.id === p.id))].slice(0, 40);
 
-  const slides = photos.map((p, i) => h('figure', { class: 'slide kb' + (i % 4) + (i === 0 ? ' on' : ''), 'aria-hidden': String(i !== 0) },
-    photoImg(p, { sizes: '100vw', eager: i === 0 })));
+  // Enough tiles to cover the screen (and the slow drift), cycling through the photos in mixed order.
+  const W = window.innerWidth, H = window.innerHeight, cols = columnsFor(W);
+  const avgTall = pool.length ? pool.reduce((n, p) => n + p.height / p.width, 0) / pool.length : 1;
+  const perColumn = Math.ceil((H * 1.35) / ((W / cols) * avgTall)) + 1;
+  const order = [];
+  while (pool.length && order.length < Math.max(cols * perColumn, pool.length)) order.push(...shuffle(pool));
+  order.length = Math.max(cols * perColumn, pool.length);
+
+  const tiles = order.filter(Boolean).map(p => {
+    const t = h('figure', { class: 'tile' }, photoImg(p, { sizes: `${Math.ceil(100 / cols)}vw`, alt: '' }));
+    t.style.aspectRatio = `${p.width} / ${p.height}`;
+    t.photo = p;
+    return t;
+  });
+  const collage = h('div', { class: 'collage', 'aria-hidden': 'true' }, tiles);
+  collage.style.columnCount = cols;
+  const layer = h('div', { class: 'spot-layer' });
   const caption = h('p', { class: 'slide-cap', 'aria-live': 'polite' });
-  const dots = photos.length > 1 ? h('div', { class: 'dots', role: 'group', 'aria-label': 'Choose a photo' },
-    photos.map((p, i) => h('button', { type: 'button', 'aria-label': `Show photo ${i + 1}: ${p.title}`, onclick: () => { show(i); restart(); } }))) : null;
-
-  let cur = 0, timer = 0, paused = false;
-  function show(i) {
-    if (!slides.length) return;
-    const prev = cur;
-    cur = (i + slides.length) % slides.length;
-    slides.forEach((el, k) => {
-      // The photo going out keeps its zoom while it fades, then resets.
-      if (k === prev && k !== cur) { el.classList.add('was'); setTimeout(() => el.classList.remove('was'), FADE + 100); }
-      if (k === cur) { el.classList.remove('was'); el.classList.remove('on'); void el.offsetWidth; } // restart the zoom
-      el.classList.toggle('on', k === cur); el.setAttribute('aria-hidden', String(k !== cur));
-    });
-    if (dots) [...dots.children].forEach((b, k) => b.setAttribute('aria-current', String(k === cur)));
-    const p = photos[cur];
-    caption.textContent = p ? [p.title, p.location, p.year].filter(Boolean).join(' · ') : '';
-  }
-  // With "reduce motion" on (an OS setting) the photos still change, by a plain fade without the zoom (see site.css).
-  const auto = () => slides.length > 1 && !paused && !document.hidden;
-  function restart() { clearInterval(timer); timer = setInterval(() => { if (auto()) show(cur + 1); }, INTERVAL); }
-
-  const hero = h('section', { class: 'home', 'aria-label': 'Featured photographs' },
-    h('div', { class: 'slides' }, slides.length ? slides : h('div', { class: 'slide on empty' })),
+  const hero = h('section', { class: 'home' + (pool.length ? '' : ' empty'), 'aria-label': 'Featured photographs' },
+    collage,
     h('div', { class: 'home-shade', 'aria-hidden': 'true' }),
+    layer,
     h('div', { class: 'home-text' },
       h('h1', {}, s.name),
       s.tagline ? h('p', { class: 'tagline' }, s.tagline) : null,
       h('a', { class: 'btn', href: '/gallery' }, 'View gallery')),
-    h('div', { class: 'home-bar' }, caption, dots));
-  const pause = on => { paused = on; hero.classList.toggle('paused', on); if (!on) restart(); };
-  hero.addEventListener('mouseenter', () => pause(true));
-  hero.addEventListener('mouseleave', () => pause(false));
-  hero.addEventListener('focusin', () => pause(true));
-  hero.addEventListener('focusout', () => pause(false));
+    h('div', { class: 'home-bar' }, caption));
+
+  // ---- geometry: boxes in the hero's own coordinates ----
+  const rectIn = el => { const a = el.getBoundingClientRect(), b = hero.getBoundingClientRect(); return { left: a.left - b.left, top: a.top - b.top, width: a.width, height: a.height }; };
+  // Where the enlarged photo goes: the right side on wide screens (the text is on the left), the upper half on phones.
+  function target(p) {
+    const w0 = hero.clientWidth, h0 = hero.clientHeight;
+    const area = w0 >= 900 ? { x: w0 * 0.4, y: h0 * 0.13, w: w0 * 0.56, h: h0 * 0.76 } : { x: w0 * 0.06, y: h0 * 0.12, w: w0 * 0.88, h: h0 * 0.48 };
+    const ratio = p.width / p.height;
+    let w = area.w, ht = w / ratio;
+    if (ht > area.h) { ht = area.h; w = ht * ratio; }
+    return { left: area.x + (area.w - w) / 2, top: area.y + (area.h - ht) / 2, width: w, height: ht };
+  }
+  const place = (el, b) => Object.assign(el.style, { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
+  // The transform that makes an element placed at `to` look as if it were at `from`.
+  const lookLike = (from, to) => `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
+  const visible = t => { const r = rectIn(t); return r.top >= 0 && r.left >= 0 && r.top + r.height <= hero.clientHeight && r.left + r.width <= hero.clientWidth; };
+
+  // ---- the enlarged photo ----
+  let cur = null, timer = 0, paused = false, bag = [], busy = false;
+  function dismiss(c) {
+    const { fig, tile, box } = c;
+    fig.classList.remove('up');
+    if (reducedMotion() || !tile.isConnected) fig.style.opacity = '0';
+    else fig.style.transform = lookLike(rectIn(tile), box); // flies back into its place, dimming as it goes
+    setTimeout(() => { fig.remove(); tile.classList.remove('lifted'); }, MOVE);
+  }
+  async function spotlight(tile) {
+    if (busy || (cur && cur.tile === tile)) return;
+    busy = true;
+    const p = tile.photo, box = target(p);
+    const img = photoImg(p, { sizes: Math.ceil(box.width) + 'px', eager: true });
+    await Promise.race([img.decode().catch(() => {}), new Promise(r => setTimeout(r, 4000))]); // ready before it moves
+    busy = false;
+    if (!ctx.alive()) return;
+    const fig = h('figure', { class: 'spot', title: 'Open ' + p.title }, img);
+    fig.addEventListener('click', () => { const i = stars.indexOf(p); openLightbox(i >= 0 ? stars : [p], Math.max(0, i), fig); });
+    fig.addEventListener('mouseenter', () => { paused = true; });
+    fig.addEventListener('mouseleave', () => { paused = false; });
+    place(fig, box);
+    const still = reducedMotion();
+    if (still) fig.style.opacity = '0';
+    else fig.style.transform = lookLike(rectIn(tile), box);
+    if (cur) dismiss(cur);
+    layer.append(fig);
+    void fig.offsetWidth; // start from the tile, then animate to the box
+    fig.classList.add('up');
+    fig.style.transform = ''; fig.style.opacity = '';
+    tile.classList.add('lifted');
+    cur = { fig, tile, box, p };
+    caption.textContent = [p.title, p.location, p.year].filter(Boolean).join(' · ');
+  }
+  // The next featured photo (random order, each once per round) that has a tile fully on screen.
+  function next() {
+    for (let tries = 0; tries < stars.length * 2 + 2; tries++) {
+      if (!bag.length) bag = shuffle(stars);
+      const p = bag.pop();
+      if (cur && cur.p.id === p.id && stars.length > 1) continue;
+      const options = tiles.filter(t => t.photo.id === p.id && visible(t));
+      if (options.length) return options[Math.floor(Math.random() * options.length)];
+    }
+    return tiles.find(t => visible(t) && t !== (cur && cur.tile)) || null;
+  }
+  function schedule(ms = INTERVAL) {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (paused || document.hidden) return schedule(1000);
+      const t = next();
+      if (t) spotlight(t);
+      schedule();
+    }, ms);
+  }
+  collage.addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) { spotlight(t); schedule(); } });
+  collage.style.pointerEvents = 'auto';
+  const onResize = () => { if (cur) { cur.box = target(cur.p); place(cur.fig, cur.box); } collage.style.columnCount = columnsFor(window.innerWidth); };
+  window.addEventListener('resize', onResize);
 
   root.replaceChildren(hero);
-  show(0); restart();
-  ctx.onLeave(() => clearInterval(timer));
+  if (stars.length) schedule(1200);
+  ctx.onLeave(() => { clearTimeout(timer); window.removeEventListener('resize', onResize); });
 }
