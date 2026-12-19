@@ -96,6 +96,16 @@ export async function writeDerivatives(buf, stem, { mediaDir, width, height, wat
   } catch (e) { await Promise.all(written.map(f => unlink(f).catch(() => {}))); throw e; }
 }
 
+// The GPS position stored in a photo (phones add one). Read only to suggest where the photo was taken:
+// it is kept privately in the database and never written into the served copies.
+export async function readGps(buf) {
+  try {
+    const g = await exifr.gps(buf);
+    const ok = g && Number.isFinite(g.latitude) && Number.isFinite(g.longitude) && Math.abs(g.latitude) <= 90 && Math.abs(g.longitude) <= 180 && !(g.latitude === 0 && g.longitude === 0);
+    return ok ? { lat: +g.latitude.toFixed(6), lng: +g.longitude.toFixed(6) } : null;
+  } catch { return null; }
+}
+
 // Processes one upload. Returns the row fields; on failure removes anything it wrote.
 export async function processImage(buf, { uploadsDir, mediaDir }, { watermark = null } = {}) {
   const type = detectImageType(buf);
@@ -118,7 +128,7 @@ export async function processImage(buf, { uploadsDir, mediaDir }, { watermark = 
     written.push(...await writeDerivatives(buf, stem, { mediaDir, width, height, watermark }));
 
     const { exif, year } = await readExif(buf);
-    return { file, width, height, aspectRatio: +(width / height).toFixed(4), exif, year, mime: type.mime };
+    return { file, width, height, aspectRatio: +(width / height).toFixed(4), exif, year, gps: await readGps(buf), mime: type.mime };
   } catch (e) {
     await Promise.all(written.map(f => unlink(f).catch(() => {})));
     if (e.status) throw e;

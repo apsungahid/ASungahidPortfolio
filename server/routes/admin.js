@@ -9,7 +9,9 @@ import { uniqueSlug } from '../slug.js';
 import * as S from '../serialize.js';
 import { photoQueries } from '../photos.js';
 import { processImage, removePhotoFiles, MAX_FILE_BYTES, MAX_FILES } from '../images.js';
-import { watermarkText } from '../brand.js';
+import { watermarkText, siteName } from '../brand.js';
+import sharp from 'sharp';
+import { suggestWords } from '../ai.js';
 
 // ---- shared field rules ----------------------------------------------------
 const blankToNull = v => (typeof v === 'string' && v.trim() === '' ? null : v);
@@ -30,8 +32,9 @@ const tags = z.array(z.string().trim().min(1).max(40)).max(30).transform(a => [.
 const photoPatch = z.object({
   title: name(120), alt: text(250), caption: text(1000), notes: text(2000), location: text(120), year,
   albumId: z.preprocess(blankToNull, id.nullable()), categoryIds: ids.max(20),
-  lockCrop: z.boolean(), featured: z.boolean(), exif: exifSchema, tags
-}).partial().strict();
+  lockCrop: z.boolean(), featured: z.boolean(), exif: exifSchema, tags,
+  lat: z.number().min(-90).max(90).nullable(), lng: z.number().min(-180).max(180).nullable()
+}).partial().strict().refine(v => ('lat' in v) === ('lng' in v) && (v.lat == null) === (v.lng == null), { message: 'Send both latitude and longitude, or neither.', path: ['lat'] });
 
 const phone = z.preprocess(blankToNull, z.string().trim().max(40).regex(/^[+0-9 ()./-]+$/, 'may only contain digits, spaces and + ( ) - . /').nullable());
 const siteSchema = z.object({
@@ -136,10 +139,10 @@ export function adminRoutes(db, config) {
       const created = db.transaction(() => {
         const catIds = [...new Set([...f.categoryIds, ...f.newCategories.map(ensureCategory)])];
         let order = q.nextOrder('photos').get();
-        const ins = db.prepare(`INSERT INTO photos (title, album_id, file, width, height, aspect_ratio, year, exif_json, sort_order)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        const ins = db.prepare(`INSERT INTO photos (title, album_id, file, width, height, aspect_ratio, year, exif_json, sort_order, gps_lat, gps_lng)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         return done.map((d, i) => {
-          const pid = ins.run(f.titles[i] || titleFromFilename(d.original), f.albumId, d.file, d.width, d.height, d.aspectRatio, d.year, JSON.stringify(d.exif), order++).lastInsertRowid;
+          const pid = ins.run(f.titles[i] || titleFromFilename(d.original), f.albumId, d.file, d.width, d.height, d.aspectRatio, d.year, JSON.stringify(d.exif), order++, d.gps?.lat ?? null, d.gps?.lng ?? null).lastInsertRowid;
           setCategories(pid, catIds);
           return pid;
         });
@@ -160,7 +163,7 @@ export function adminRoutes(db, config) {
     const v = parse(photoPatch, req.body ?? {});
     if (v.categoryIds) checkCategories(v.categoryIds);
     if ('albumId' in v) checkAlbum(v.albumId);
-    const cols = { title: v.title, alt: v.alt, caption: v.caption, notes: v.notes, location: v.location, year: v.year, album_id: v.albumId,
+    const cols = { title: v.title, alt: v.alt, caption: v.caption, notes: v.notes, location: v.location, year: v.year, album_id: v.albumId, lat: v.lat, lng: v.lng,
       lock_crop: v.lockCrop === undefined ? undefined : +v.lockCrop, featured: v.featured === undefined ? undefined : +v.featured,
       exif_json: v.exif && JSON.stringify(Object.fromEntries(Object.entries(v.exif).filter(([, x]) => x != null && x !== ''))), tags_json: v.tags && JSON.stringify(v.tags) };
     const key = { album_id: 'albumId', lock_crop: 'lockCrop', exif_json: 'exif', tags_json: 'tags' };
@@ -171,6 +174,27 @@ export function adminRoutes(db, config) {
       if (v.categoryIds) setCategories(pid, v.categoryIds);
     })();
     res.json(photos.one(pid, { admin: true }));
+  });
+
+  // Which optional services are set up in .env (the admin hides what is not).
+  r.get('/features', (req, res) => res.json({ map: !!config.maptiler, suggest: !!config.gemini }));
+
+  // Suggested title, caption and description (Google Gemini). Nothing is saved here.
+  const suggestBody = z.object({ hint: text(300) }).partial().strict();
+  r.post('/photos/:id/suggest', async (req, res, next) => {
+    try {
+      const pid = parse(id, req.params.id);
+      const row = mustExist(q.photoRow, pid, 'Photo');
+      const { hint } = parse(suggestBody, req.body ?? {});
+      if (!config.gemini) throw httpError(503, 'Suggestions are not set up yet: add GEMINI_API_KEY to .env and restart.');
+      if (!row.file) throw httpError(400, 'This photo has no image file to describe.');
+      let jpeg;
+      try { jpeg = await sharp(path.join(dirs.uploadsDir, row.file)).rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer(); }
+      catch { throw httpError(500, 'The original of this photo could not be read.'); }
+      const p = photos.one(pid, { admin: true });
+      const album = row.album_id ? db.prepare('SELECT title FROM albums WHERE id = ?').pluck().get(row.album_id) : null;
+      res.json(await suggestWords(config, jpeg, { siteName: siteName(db), album, location: row.location, year: row.year, categories: p.categories, camera: p.exif?.camera, hint }));
+    } catch (e) { next(e); }
   });
 
   r.delete('/photos/:id', async (req, res) => {

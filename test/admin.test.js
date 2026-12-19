@@ -191,7 +191,25 @@ describe('uploads (phase 3 acceptance)', () => {
     const p = created[0];
     assert.deepEqual(p.exif, { camera: 'SONY ILCE-1', lens: 'FE 200-600mm', focal: 600, aperture: 6.3, shutter: '1/1600', iso: 1250 });
     assert.equal(p.year, 2025);
-    assert.doesNotMatch(JSON.stringify(created), /latitude|GPS/i);
+    // The file's GPS is kept privately as a suggestion for the admin, never shown to visitors.
+    assert.deepEqual(p.gps, { lat: 14.583333, lng: 120.966667 });
+    assert.equal(p.lat, null);
+    const pub = (await request(s.app).get('/api/photos').expect(200)).body.find(x => x.id === p.id);
+    assert.equal(pub.geo, null);
+    assert.doesNotMatch(JSON.stringify(pub), /gps|latitude|14\.58/i);
+  });
+
+  test('a chosen location is exact in the admin, rounded to about 1 km for visitors; both halves are required', async () => {
+    const p = created[0];
+    const res = await s.agent.patch('/api/admin/photos/' + p.id).set('X-CSRF-Token', s.token).send({ lat: 9.4632711, lng: 123.3801234, location: 'Oslob, Cebu' }).expect(200);
+    assert.equal(res.body.lat, 9.4632711);
+    const pub = (await request(s.app).get('/api/photos').expect(200)).body.find(x => x.id === p.id);
+    assert.deepEqual(pub.geo, { lat: 9.46, lng: 123.38 });
+    assert.doesNotMatch(JSON.stringify(pub), /9\.4632/);
+    await s.agent.patch('/api/admin/photos/' + p.id).set('X-CSRF-Token', s.token).send({ lat: 9.4 }).expect(400);
+    await s.agent.patch('/api/admin/photos/' + p.id).set('X-CSRF-Token', s.token).send({ lat: 91, lng: 0 }).expect(400);
+    await s.agent.patch('/api/admin/photos/' + p.id).set('X-CSRF-Token', s.token).send({ lat: null, lng: null }).expect(200);
+    assert.equal((await request(s.app).get('/api/photos').expect(200)).body.find(x => x.id === p.id).geo, null);
   });
 
   test('rebuild-media makes the copies again under new names and removes the old ones', async () => {

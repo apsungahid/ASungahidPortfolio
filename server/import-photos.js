@@ -52,8 +52,8 @@ export async function importPhotos(db, dirs, folder, { manifest = null, album = 
       const cid = found ?? db.prepare('INSERT INTO categories (name, slug, sort_order) VALUES (?, ?, ?)').run(n, uniqueSlug(n, s => !!slugTaken('categories').get(s)), nextOrder('categories')).lastInsertRowid;
       catIds.set(n, cid); return cid;
     };
-    const ins = db.prepare(`INSERT INTO photos (title, album_id, file, width, height, aspect_ratio, alt, caption, location, year, exif_json, sort_order, featured, featured_order)
-      VALUES (@title, @albumId, @file, @width, @height, @aspectRatio, @alt, @caption, @location, @year, @exif, @order, @featured, @featuredOrder)`);
+    const ins = db.prepare(`INSERT INTO photos (title, album_id, file, width, height, aspect_ratio, alt, caption, location, year, exif_json, sort_order, featured, featured_order, gps_lat, gps_lng)
+      VALUES (@title, @albumId, @file, @width, @height, @aspectRatio, @alt, @caption, @location, @year, @exif, @order, @featured, @featuredOrder, @gpsLat, @gpsLng)`);
     const link = db.prepare('INSERT INTO photo_categories (photo_id, category_id) VALUES (?, ?)');
     let order = nextOrder('photos'), fo = db.prepare('SELECT COALESCE(MAX(featured_order), -1) + 1 FROM photos WHERE featured = 1').pluck().get();
     for (const al of manifest?.albums || []) albumId(al.title); // albums in the manifest's order
@@ -62,7 +62,7 @@ export async function importPhotos(db, dirs, folder, { manifest = null, album = 
       const m = made[i];
       const pid = ins.run({ title: p.title || titleFromFilename(p.file), albumId: albumId(p.album), file: m.file, width: m.width, height: m.height, aspectRatio: m.aspectRatio,
         alt: p.alt ?? null, caption: p.caption ?? null, location: p.location ?? null, year: m.year ?? albumInfo.get(p.album)?.year ?? null, exif: JSON.stringify(m.exif), order: order++,
-        featured: p.featured ? 1 : 0, featuredOrder: p.featured ? fo++ : 0 }).lastInsertRowid;
+        featured: p.featured ? 1 : 0, featuredOrder: p.featured ? fo++ : 0, gpsLat: m.gps?.lat ?? null, gpsLng: m.gps?.lng ?? null }).lastInsertRowid;
       for (const c of new Set(p.categories || [])) link.run(pid, catId(c));
       idByFile.set(p.file, pid);
     });

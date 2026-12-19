@@ -96,3 +96,24 @@ a.b { display: inline-block; text-decoration: none; }
 .pick-i .n { position: absolute; top: 6px; left: 6px; min-width: 24px; height: 24px; border-radius: 12px; background: var(--amber); color: #1a1206; font-size: .8rem; display: grid; place-items: center; }
 .pick-i .n:empty { display: none; }
 .dlg .pick { max-height: 50vh; overflow: auto; padding: 2px; }
+
+/* upload detail cards, location picker, suggestions */
+.b.small { padding: 5px 10px; font-size: .85rem; }
+.up-cards { display: grid; gap: 14px; max-width: 900px; margin: -10px 0 14px; }
+.up-card { display: grid; grid-template-columns: 200px 1fr; gap: 18px; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+.up-card.bad { border-color: var(--bad); }
+.up-th img { width: 100%; height: auto; border-radius: 4px; background: var(--bg3); }
+.up-state { display: block; margin-top: 6px; }
+.up-done { margin-bottom: 26px; }
+.loc { gap: 6px; } .loc > .f { margin-bottom: 0; }
+.loc-pos { margin: 0; } .loc-actions { gap: 8px; }
+.loc-search input { flex: 1; min-width: 200px; }
+.loc-results { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 4px; max-height: 160px; overflow: auto; }
+.loc-results .link { text-align: left; }
+.loc-map { height: min(52vh, 440px); border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; background: #0c0b09; }
+.map-pin-wrap { background: none; border: 0; }
+.map-pin { display: block; width: 18px; height: 18px; margin: 6px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
+.suggest { margin: -4px 0 14px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 6px; display: grid; gap: 6px; }
+.suggest input { flex: 1; min-width: 200px; }
+@media (max-width: 640px) { .up-card { grid-template-columns: 1fr; } }
+.loc-map.leaflet-container { background: #0c0b09; }

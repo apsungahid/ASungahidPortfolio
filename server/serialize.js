@@ -37,6 +37,10 @@ export const album = (row, cover = null) => ({
   coverPhotoId: row.cover_photo_id ?? null, count: row.count ?? 0, cover
 });
 
+// Visitors only ever see a photo's position rounded to 0.01 degree (about 1 km), so exact spots stay private.
+export const roundGeo = n => Math.round(n * 100) / 100;
+export const publicGeo = row => (row.lat != null && row.lng != null ? { lat: roundGeo(row.lat), lng: roundGeo(row.lng) } : null);
+
 // Public photo. `notes` (the photographer's working notes) are admin-only.
 export function photo(row, categoryNames = [], { admin = false } = {}) {
   const out = {
@@ -58,8 +62,10 @@ export function photo(row, categoryNames = [], { admin = false } = {}) {
     exif: json(row.exif_json, {}),
     tags: arr(row.tags_json),
     sortOrder: row.sort_order,
-    media: mediaUrls(row.file, row.width, row.height, row.media_rev || 0)
+    media: mediaUrls(row.file, row.width, row.height, row.media_rev || 0),
+    geo: publicGeo(row)
   };
-  if (admin) Object.assign(out, { notes: row.notes, file: row.file, createdAt: row.created_at });
+  if (admin) Object.assign(out, { notes: row.notes, file: row.file, createdAt: row.created_at,
+    lat: row.lat ?? null, lng: row.lng ?? null, gps: row.gps_lat != null && row.gps_lng != null ? { lat: row.gps_lat, lng: row.gps_lng } : null });
   return out;
 }

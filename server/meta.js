@@ -19,6 +19,7 @@ export function pageMeta(db, config) {
     site: db.prepare('SELECT name, tagline FROM site WHERE id = 1'),
     page: db.prepare('SELECT * FROM pages WHERE slug = ?'),
     anyAwards: db.prepare('SELECT EXISTS (SELECT 1 FROM awards)').pluck(),
+    anyLocated: db.prepare('SELECT EXISTS (SELECT 1 FROM photos WHERE lat IS NOT NULL)').pluck(),
     pages: db.prepare('SELECT slug, updated_at FROM pages'),
     stories: db.prepare('SELECT slug, updated_at FROM stories WHERE published = 1')
   };
@@ -55,6 +56,10 @@ export function pageMeta(db, config) {
       return { ...base, title: `${s.title} · ${name}`, description: s.intro || `A story by ${name}.`, image: s.cover, type: 'article' };
     }
     if (a === 'awards' && !b) return { ...base, title: `Awards & features · ${name}`, description: `Awards, exhibitions, publications and features of ${name}.`, image: firstPhoto() };
+    if (a === 'map' && !b) {
+      if (!config.maptiler || !q.anyLocated.get()) return notFound;
+      return { ...base, title: `Map · ${name}`, description: `Where the photographs of ${name} were taken.`, image: firstPhoto() };
+    }
     if ((a === 'about' || a === 'contact') && !b) {
       const row = q.page.get(a);
       if (!row) return notFound;
@@ -90,6 +95,7 @@ export function pageMeta(db, config) {
     const stories = q.stories.all();
     if (stories.length) urls.push(['/stories'], ...stories.map(s => ['/stories/' + s.slug, s.updated_at]));
     if (q.anyAwards.get()) urls.push(['/awards']);
+    if (config.maptiler && q.anyLocated.get()) urls.push(['/map']);
     for (const p of q.pages.all()) urls.push(['/' + p.slug, p.updated_at]);
     const day = t => (t ? `<lastmod>${String(t).slice(0, 10)}</lastmod>` : '');
     return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +

@@ -88,7 +88,7 @@ test('awards: CRUD, newest year first, https links only, photo optional', async 
 
 test('menu reports saved pages, and the Admin link only outside production', async () => {
   const { app, db } = makeApp({}, { seed: true });
-  assert.deepEqual((await request(app).get('/api/menu').expect(200)).body, { pages: [], stories: false, awards: false, admin: true });
+  assert.deepEqual((await request(app).get('/api/menu').expect(200)).body, { pages: [], stories: false, awards: false, map: false, admin: true });
   const prod = makeApp({ NODE_ENV: 'production', SESSION_SECRET: 'p'.repeat(48), PUBLIC_URL: 'https://example.test' });
   assert.equal((await request(prod.app).get('/api/menu').expect(200)).body.admin, false);
   db.prepare("INSERT INTO pages (slug, title) VALUES ('contact', 'Contact')").run();

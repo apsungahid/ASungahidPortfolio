@@ -23,7 +23,7 @@ npm install --ignore-scripts  # Windows without Visual Studio build tools: the p
 copy .env.example .env        # then set SESSION_SECRET (the file says how to generate one)
 npm run create-admin          # your email + a password of 12+ characters
 npm start                     # http://localhost:3000 ; admin at http://localhost:3000/admin
-npm test                      # expect 70 passing
+npm test                      # expect 77 passing
 ```
 
 - `npm start` rather than `npm run dev`: watch mode restarts the server whenever a file changes.
@@ -66,6 +66,12 @@ There is one development database, in `data/` (on this PC only): 49 of the owner
 `C:\Users\andre\Documents\ASungahid Portfolio Docs` with the manifest in `data/sample/manifest.json`. `npm run dev` or
 `npm start` serves it at http://localhost:3000. The earlier development database (1 test photo) is kept in
 `data/old-dev-2026-12-19/` and can be deleted once it is not needed.
+
+## Map and suggested words (optional keys in .env)
+
+- **Map:** create a free MapTiler account at https://cloud.maptiler.com, copy a key from Account › API keys, and put it in `.env` as `MAPTILER_KEY=…`, then restart. The key stays on the server (visitors get the map through `/api/tiles`). In MapTiler you can also limit the key to your own server. The Map page appears once at least one photo has a location.
+- **Locations:** when you upload, a phone photo's GPS is filled in as its position ("please check"); you can also search or click on a map ("Pick on map"). Visitors only see positions rounded to about 1 km. "Remove from map" takes a photo off the map.
+- **Suggest title & text:** get a free key at https://aistudio.google.com/apikey (sign in with a Google account, "Create API key") and put it in `.env` as `GEMINI_API_KEY=…`, then restart. Each photo then has a "Suggest title & text" button (with an optional hint such as the bird's name). It fills in the fields for you to check; nothing is saved until you save. The free tier has daily limits, and Google may use what is sent (a small copy of the photo and the hint) to improve its products. If Google retires the default model, set `GEMINI_MODEL` to a current one.
 
 ## Other commands
 

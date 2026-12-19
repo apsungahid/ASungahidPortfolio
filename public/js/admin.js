@@ -2,8 +2,9 @@
 // the About and Contact pages, and site details.
 // Every change is saved at once through /api/admin (the server checks everything again).
 import { h, $, api, photoImg, plural } from './util.js';
+import { loadLeaflet, makeMap } from './map-util.js';
 
-const S = { csrf: '', email: '', site: null, albums: [], categories: [], photos: [], pages: [], stories: [], awards: [], tab: 'home', albumFilter: '', editStory: null };
+const S = { csrf: '', email: '', site: null, albums: [], categories: [], photos: [], pages: [], stories: [], awards: [], tab: 'home', albumFilter: '', editStory: null, features: { map: false, suggest: false } };
 const TABS = [['home', 'Home slideshow'], ['albums', 'Albums'], ['photos', 'Photos'], ['categories', 'Categories'], ['stories', 'Stories'], ['awards', 'Awards & features'], ['pages', 'About & Contact'], ['site', 'Site details']];
 const app = () => $('#app');
 
@@ -21,8 +22,8 @@ async function act(fn, okMsg) {
   catch (e) { if (e.status === 401) { toast('Your session ended. Please sign in again.', true); return showLogin(); } toast(e.message, true); }
 }
 async function loadAll() {
-  const [site, albums, categories, photos, pages, stories, awards] = await Promise.all([call('/site'), call('/albums'), call('/categories'), call('/photos'), call('/pages'), call('/stories'), call('/awards')]);
-  Object.assign(S, { site, albums, categories, photos, pages, stories, awards });
+  const [site, albums, categories, photos, pages, stories, awards, features] = await Promise.all([call('/site'), call('/albums'), call('/categories'), call('/photos'), call('/pages'), call('/stories'), call('/awards'), call('/features')]);
+  Object.assign(S, { site, albums, categories, photos, pages, stories, awards, features });
 }
 const thumb = (p, size = '160px') => (p ? photoImg(p, { sizes: size, alt: '' }) : h('span', { class: 'ph' }));
 const albumName = id => (S.albums.find(a => a.id === id) || {}).title || 'No album';
@@ -147,8 +148,120 @@ const categoryChecks = (chosen = []) => h('fieldset', { class: 'checks' }, h('le
   S.categories.length ? S.categories.map(c => h('label', {}, h('input', { type: 'checkbox', name: 'categoryIds', value: c.id, checked: chosen.includes(c.name) }), c.name))
     : h('p', { class: 'muted' }, 'No categories yet.'));
 
+// ---- location: a place name, plus a map position (exact here; rounded to about 1 km for visitors) ----
+const fmt = n => Number(n).toFixed(5);
+// Returns { el, get() } . p: { location, lat, lng, gps }. The photo's own GPS (phones) is offered as a suggestion.
+function locationField(p = {}) {
+  let lat = p.lat ?? null, lng = p.lng ?? null;
+  const name = input('location', p.location, { maxlength: 120, placeholder: 'e.g. Oslob, Cebu' });
+  const where = h('small', { class: 'loc-pos' });
+  const actions = h('div', { class: 'row loc-actions' });
+  const el = h('div', { class: 'f loc' }, h('label', { class: 'f' }, h('span', {}, 'Location'), name), where, actions);
+  const named = async (la, ln) => {
+    if (!S.features.map || name.value.trim()) return;
+    try { const r = await call(`/places/reverse?lat=${la}&lng=${ln}`); if (r.name && !name.value.trim()) name.value = r.name; } catch { /* the name stays empty; the position is kept */ }
+  };
+  const set = (la, ln) => { lat = la; lng = ln; paint(); };
+  function paint() {
+    where.textContent = lat != null ? `On the map at ${fmt(lat)}, ${fmt(lng)} (visitors see about 1 km around it).` : 'Not on the map.';
+    actions.replaceChildren(...[
+      p.gps && (lat !== p.gps.lat || lng !== p.gps.lng) ? btn("Use the photo's GPS", () => { set(p.gps.lat, p.gps.lng); named(p.gps.lat, p.gps.lng); }, 'b small') : null,
+      S.features.map ? btn(lat != null ? 'Move on map' : 'Pick on map', async () => {
+        const r = await pickOnMap({ lat, lng, name: name.value.trim() });
+        if (r) { set(r.lat, r.lng); if (r.name && !name.value.trim()) name.value = r.name; }
+      }, 'b small') : h('small', {}, 'Add MAPTILER_KEY to .env to pick places on a map.'),
+      lat != null ? btn('Remove from map', () => set(null, null), 'b small ghost') : null].filter(Boolean));
+  }
+  paint();
+  // After an upload: the file's GPS becomes the suggested position (if none is chosen yet).
+  const offerGps = gps => { p = { ...p, gps }; if (lat == null) { set(gps.lat, gps.lng); named(gps.lat, gps.lng); return true; } paint(); return false; };
+  return { el, get: () => ({ location: name.value, lat, lng }), offerGps };
+}
+
+// A map dialog: search for a place or click the map. Resolves to { lat, lng, name } or null.
+function pickOnMap(start = {}) {
+  return new Promise(resolve => {
+    let chosen = start.lat != null ? { lat: start.lat, lng: start.lng, name: start.name || '' } : null, map, marker, L;
+    const q = input('q', start.name || '', { type: 'search', placeholder: 'Search for a place', 'aria-label': 'Search for a place' });
+    const results = h('ul', { class: 'loc-results', 'aria-live': 'polite' });
+    const box = h('div', { class: 'loc-map' });
+    const picked = h('p', { class: 'muted', role: 'status' });
+    const useBtn = h('button', { type: 'button', class: 'b primary', disabled: !chosen }, 'Use this place');
+    const d = h('dialog', { class: 'dlg wide' }, h('div', { class: 'dlg-form' },
+      h('h2', {}, 'Where was this photo taken?'),
+      h('form', { class: 'row loc-search', onsubmit: e => { e.preventDefault(); search(); } }, q, h('button', { type: 'submit', class: 'b' }, 'Search')),
+      results, box, picked,
+      h('div', { class: 'row end' }, btn('Cancel', () => d.close(), 'b ghost'), useBtn)));
+    const show = () => { picked.textContent = chosen ? `${chosen.name ? chosen.name + ' · ' : ''}${fmt(chosen.lat)}, ${fmt(chosen.lng)}` : 'Search, or click on the map.'; useBtn.disabled = !chosen; };
+    const place = (lat, lng, name, zoom) => {
+      chosen = { lat: +lat.toFixed(6), lng: +lng.toFixed(6), name: name || '' };
+      if (marker) marker.setLatLng([lat, lng]); else marker = L.marker([lat, lng], { icon: L.divIcon({ html: h('span', { class: 'map-pin' }), className: 'map-pin-wrap', iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(map);
+      if (zoom) map.setView([lat, lng], zoom);
+      show();
+    };
+    async function search() {
+      const term = q.value.trim(); if (term.length < 2) return;
+      results.replaceChildren(h('li', { class: 'muted' }, 'Searching…'));
+      try {
+        const found = await call('/places?q=' + encodeURIComponent(term));
+        results.replaceChildren(...(found.length ? found.map(f => h('li', {}, btn(f.name, () => { place(f.lat, f.lng, f.name, 13); results.replaceChildren(); }, 'link'))) : [h('li', { class: 'muted' }, 'Nothing found. Try another name, or click on the map.')]));
+      } catch (e) { results.replaceChildren(h('li', { class: 'err' }, e.message)); }
+    }
+    useBtn.addEventListener('click', () => { resolve(chosen); d.close(); });
+    d.addEventListener('close', () => { if (map) map.remove(); d.remove(); resolve(null); });
+    document.body.append(d); d.showModal(); show();
+    loadLeaflet().then(mod => {
+      L = mod;
+      map = makeMap(L, box, { center: chosen ? [chosen.lat, chosen.lng] : [12, 122], zoom: chosen ? 13 : 5 });
+      if (chosen) place(chosen.lat, chosen.lng, chosen.name);
+      map.on('click', async e => {
+        place(e.latlng.lat, e.latlng.lng, '');
+        try { const r = await call(`/places/reverse?lat=${e.latlng.lat.toFixed(6)}&lng=${e.latlng.lng.toFixed(6)}`); if (chosen && chosen.lat === +e.latlng.lat.toFixed(6)) { chosen.name = r.name || ''; show(); } } catch { /* keep the position */ }
+      });
+    }).catch(() => { box.replaceChildren(h('p', { class: 'err' }, 'The map could not be loaded.')); });
+  });
+}
+
+// "Suggest": asks the server (Google Gemini) for a title, caption and description, and fills the fields.
+// Nothing is saved until the owner saves. getId() returns the photo id, or null while it is still uploading.
+function suggestRow(form, getId) {
+  const hint = input('hint', '', { maxlength: 300, placeholder: 'Optional hint, e.g. "brown shrike, Olango"', 'aria-label': 'Hint for the suggestion' });
+  const status = h('small', { role: 'status' });
+  const go = btn('Suggest title & text', async () => {
+    const pid = getId(); if (!pid) return;
+    go.disabled = true; status.textContent = 'Writing…';
+    try {
+      const r = await call(`/photos/${pid}/suggest`, { method: 'POST', body: hint.value.trim() ? { hint: hint.value.trim() } : {} });
+      form.elements.title.value = r.title; form.elements.caption.value = r.caption; form.elements.alt.value = r.alt;
+      status.textContent = 'Suggested: check and change the words, then save.';
+    } catch (e) { status.textContent = e.message; if (e.status === 401) showLogin(); }
+    finally { go.disabled = false; }
+  }, 'b small');
+  if (!S.features.suggest) return h('div', { class: 'suggest' }, h('small', {}, 'Add GEMINI_API_KEY to .env to get suggested titles and captions.'));
+  return h('div', { class: 'suggest' }, h('div', { class: 'row' }, hint, go), status);
+}
+
+// Title, caption, description and location: the same fields when uploading and when editing.
+function detailFields(p = {}) {
+  const loc = locationField(p);
+  const els = [
+    field('Title', input('title', p.title, { required: true, maxlength: 120 })),
+    field('Caption', h('textarea', { name: 'caption', rows: 2, maxlength: 1000 }, p.caption || ''), 'Shown in the full-screen viewer.'),
+    field('Description', input('alt', p.alt, { maxlength: 250 }), 'What the photo shows, in one sentence. Read aloud to blind visitors and used by search engines.'),
+    loc.el
+  ];
+  return { els, loc };
+}
+const detailBody = (fd, loc) => ({ title: fd.get('title'), caption: fd.get('caption'), alt: fd.get('alt'), ...loc.get() });
+
+// Upload: choose photos, then each one gets a card at once to fill in its title, caption, description
+// and location while it uploads. "Save details" stores every card. One request per photo, so one bad
+// file does not stop the rest.
 function uploadBox() {
   const status = h('p', { class: 'muted', role: 'status' });
+  const cards = h('div', { class: 'up-cards' });
+  const saveAll = h('button', { type: 'button', class: 'b primary', hidden: true }, 'Save details');
+  const done = h('div', { class: 'row up-done', hidden: true }, saveAll, h('small', {}, 'Saves the title, caption, description and location of each new photo.'));
   const form = h('form', { class: 'upload' },
     h('h2', {}, 'Upload photos'),
     field('Photos', input('files', '', { type: 'file', multiple: true, accept: 'image/jpeg,image/png,image/webp,image/avif', required: true }), 'JPEG, PNG, WebP or AVIF, up to 25 MB each. On iPhone, export as JPEG first.'),
@@ -156,35 +269,68 @@ function uploadBox() {
     categoryChecks(),
     field('New category', input('newCategory', '', { maxlength: 40, placeholder: 'e.g. Underwater' }), 'Optional. Added to the list and given to these photos.'),
     h('div', { class: 'row' }, h('button', { type: 'submit', class: 'b primary' }, 'Upload')), status);
+  const list = [];
+
   form.addEventListener('submit', async e => {
     e.preventDefault();
     const fd = new FormData(form), files = [...form.elements.files.files], b = form.querySelector('[type=submit]');
     if (!files.length) return;
-    b.disabled = true; let done = 0, failed = 0;
-    for (const file of files) { // one request per photo, so one bad file does not stop the rest
-      status.textContent = `Uploading ${done + failed + 1} of ${files.length}…`;
+    b.disabled = true; let ok = 0, failed = 0;
+    const batch = files.map(file => {
+      const url = URL.createObjectURL(file);
+      const cardForm = h('form', { class: 'up-form', onsubmit: ev => ev.preventDefault() });
+      const fields = detailFields({ title: file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim().slice(0, 120) });
+      const state = h('small', { class: 'up-state' }, 'Waiting…');
+      const c = { file, photo: null, form: cardForm, loc: fields.loc, state, url };
+      cardForm.append(...fields.els, suggestRow(cardForm, () => c.photo && c.photo.id));
+      c.el = h('article', { class: 'up-card' }, h('div', { class: 'up-th' }, h('img', { src: url, alt: '' }), state), cardForm);
+      cards.append(c.el); list.push(c);
+      return c;
+    });
+    for (const c of batch) {
+      c.state.textContent = 'Uploading…';
+      status.textContent = `Uploading ${ok + failed + 1} of ${batch.length}…`;
       const body = new FormData();
-      body.append('files', file);
+      body.append('files', c.file);
       if (fd.get('albumId')) body.append('albumId', fd.get('albumId'));
-      for (const c of fd.getAll('categoryIds')) body.append('categoryIds', c);
+      for (const cat of fd.getAll('categoryIds')) body.append('categoryIds', cat);
       const nc = String(fd.get('newCategory') || '').trim(); if (nc) body.append('newCategories', nc);
-      try { await call('/photos', { method: 'POST', body }); done++; }
-      catch (x) { failed++; toast(`${file.name}: ${x.message}`, true); if (x.status === 401) return showLogin(); }
+      try {
+        c.photo = (await call('/photos', { method: 'POST', body })).photos[0];
+        c.state.textContent = 'Uploaded';
+        if (c.photo.gps && c.loc.offerGps(c.photo.gps)) c.state.textContent = 'Uploaded · location from the photo\'s GPS: please check';
+        ok++;
+      } catch (x) {
+        failed++; c.state.textContent = 'Not uploaded: ' + x.message; c.el.classList.add('bad');
+        if (x.status === 401) return showLogin();
+      }
+      URL.revokeObjectURL(c.url);
     }
-    b.disabled = false; status.textContent = '';
-    toast(`${plural(done, 'photo')} uploaded${failed ? `, ${failed} failed` : ''}`, failed > 0);
+    b.disabled = false; status.textContent = ''; form.elements.files.value = '';
+    toast(`${plural(ok, 'photo')} uploaded${failed ? `, ${failed} failed` : ''}`, failed > 0);
+    done.hidden = saveAll.hidden = !list.some(c => c.photo);
+    await loadAll(); // the lists update when the details are saved
+  });
+
+  saveAll.addEventListener('click', async () => {
+    saveAll.disabled = true; let n = 0;
+    for (const c of list.filter(x => x.photo && !x.saved)) {
+      if (!c.form.reportValidity()) { saveAll.disabled = false; return; }
+      try { await call('/photos/' + c.photo.id, { method: 'PATCH', body: detailBody(new FormData(c.form), c.loc) }); c.saved = true; n++; }
+      catch (x) { toast(`${c.file.name}: ${x.message}`, true); if (x.status === 401) return showLogin(); saveAll.disabled = false; return; }
+    }
+    toast(`Details saved for ${plural(n, 'photo')}`);
     await refresh();
   });
-  return form;
+  return h('div', {}, form, cards, done);
 }
 
 function editPhoto(p) {
+  const d0 = detailFields(p);
   const body = [
     h('div', { class: 'edit-th' }, thumb(p, '600px')),
-    field('Title', input('title', p.title, { required: true, maxlength: 120 })),
-    field('Caption', h('textarea', { name: 'caption', rows: 2, maxlength: 1000 }, p.caption || ''), 'Shown in the full-screen viewer.'),
-    field('Description', input('alt', p.alt, { maxlength: 250 }), 'What the photo shows, in one sentence. Read aloud to blind visitors and used by search engines.'),
-    h('div', { class: 'two' }, field('Location', input('location', p.location, { maxlength: 120 })), field('Year', input('year', p.year, { type: 'number', min: 1900, max: 2200 }))),
+    ...d0.els,
+    field('Year', input('year', p.year, { type: 'number', min: 1900, max: 2200 })),
     field('Album', albumSelect('albumId', p.albumId ?? '')),
     categoryChecks(p.categories),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'featured', checked: p.featured }), 'Show in the home slideshow'),
@@ -196,11 +342,12 @@ function editPhoto(p) {
   }, 'b danger');
   const d = dialog('Edit photo', body, async fd => {
     await call('/photos/' + p.id, { method: 'PATCH', body: {
-      title: fd.get('title'), caption: fd.get('caption'), alt: fd.get('alt'), location: fd.get('location'), year: fd.get('year') || null,
+      ...detailBody(fd, d0.loc), year: fd.get('year') || null,
       albumId: fd.get('albumId') || null, categoryIds: fd.getAll('categoryIds').map(Number), featured: fd.has('featured'), lockCrop: fd.has('lockCrop')
     } });
     await saved('Photo saved')();
   }, { extra: del });
+  d.querySelector('form').insertBefore(suggestRow(d.querySelector('form'), () => p.id), d.querySelector('form').children[2]);
 }
 
 function panelPhotos() {

@@ -1,0 +1,68 @@
+// Suggested title, caption and description for a photo, written by Google Gemini (free tier) from a
+// small copy of the photo plus what the admin already knows (album, place, year, camera, a hint).
+// Server side only: the key stays in .env. Nothing is saved: the admin reviews the words first.
+// The image sent is a 1024px copy made from the original without any metadata (no GPS).
+import { z } from 'zod';
+import { httpError } from './validate.js';
+
+const API = 'https://generativelanguage.googleapis.com/v1beta/models';
+const TIMEOUT_MS = 30000;
+
+const out = z.object({
+  title: z.string().trim().min(1).transform(s => s.replace(/^["'“]+|["'”.]+$/g, '').slice(0, 120)),
+  caption: z.string().trim().transform(s => s.slice(0, 1000)),
+  alt: z.string().trim().transform(s => s.slice(0, 250))
+});
+
+export function buildPrompt(ctx = {}) {
+  const known = [
+    ctx.album && `Album: ${ctx.album}`,
+    ctx.location && `Place: ${ctx.location}`,
+    ctx.year && `Year: ${ctx.year}`,
+    ctx.categories?.length && `Categories: ${ctx.categories.join(', ')}`,
+    ctx.camera && `Camera: ${ctx.camera}`,
+    ctx.hint && `Photographer's note: ${ctx.hint}`
+  ].filter(Boolean);
+  return [
+    `You write the words for photographs in ${ctx.siteName || 'a photographer'}'s online portfolio.`,
+    'Look at the photo and write:',
+    '- title: 2 to 6 words, evocative but plain, no quotation marks, no full stop.',
+    '- caption: one or two short sentences for the photo viewer: what is happening, the light, the mood. No hashtags, no emoji, no exclamation marks.',
+    '- alt: one factual sentence describing what the photo shows, for blind visitors (under 200 characters, do not start with "Image of" or "Photo of").',
+    'Only name a species, place, person or event if it is given below or you are certain; otherwise describe it generally.',
+    'The small "©" text in a corner is a watermark: ignore it.',
+    known.length ? 'What the photographer already knows:\n' + known.join('\n') : ''
+  ].filter(Boolean).join('\n');
+}
+
+export async function suggestWords(config, jpeg, ctx) {
+  const g = config.gemini;
+  if (!g) throw httpError(503, 'Suggestions are not set up yet: add GEMINI_API_KEY to .env and restart.');
+  let res;
+  try {
+    res = await fetch(`${API}/${g.model}:generateContent`, {
+      method: 'POST', signal: AbortSignal.timeout(TIMEOUT_MS),
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': g.key },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: jpeg.toString('base64') } }, { text: buildPrompt(ctx) }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: { type: 'OBJECT', properties: { title: { type: 'STRING' }, caption: { type: 'STRING' }, alt: { type: 'STRING' } }, required: ['title', 'caption', 'alt'] }
+        }
+      })
+    });
+  } catch { throw httpError(502, 'The suggestion service could not be reached. Try again in a moment.'); }
+  if (res.status === 429) throw httpError(429, 'The free suggestion limit has been reached for now. Try again in a minute (or tomorrow, if the daily limit is used up).');
+  if (res.status === 400 || res.status === 401 || res.status === 403) {
+    const msg = (await res.json().catch(() => null))?.error?.message || '';
+    throw httpError(502, /api key/i.test(msg) ? 'Google refused the GEMINI_API_KEY. Check it in .env.' : `The suggestion service refused the request${msg ? ': ' + msg.slice(0, 200) : '.'}`);
+  }
+  if (res.status === 404) throw httpError(502, `The model "${g.model}" is not available. Set GEMINI_MODEL in .env to a current Gemini model.`);
+  if (!res.ok) throw httpError(502, `The suggestion service answered ${res.status}.`);
+  const data = await res.json().catch(() => null);
+  const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+  if (!text) throw httpError(502, data?.promptFeedback?.blockReason ? 'The suggestion service would not describe this photo.' : 'The suggestion service gave no answer. Try again.');
+  let parsed;
+  try { parsed = out.parse(JSON.parse(text)); } catch { throw httpError(502, 'The suggestion came back in an unexpected form. Try again.'); }
+  return parsed;
+}

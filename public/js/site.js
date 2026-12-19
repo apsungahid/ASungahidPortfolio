@@ -8,6 +8,7 @@ import { renderGallery, renderAlbum } from './gallery.js';
 import { renderAbout, renderContact } from './pages.js';
 import { renderStories, renderStory, renderAwards } from './stories.js';
 import { closeLightbox } from './lightbox.js';
+import { renderMap } from './map.js';
 
 const ROUTES = [
   [/^\/$/, renderHome, 'home'],
@@ -15,13 +16,14 @@ const ROUTES = [
   [/^\/gallery\/([a-z0-9-]+)\/?$/, renderAlbum, 'gallery'],
   [/^\/stories\/?$/, renderStories, 'stories'],
   [/^\/stories\/([a-z0-9-]+)\/?$/, renderStory, 'stories'],
+  [/^\/map\/?$/, renderMap, 'map'],
   [/^\/awards\/?$/, renderAwards, 'awards'],
   [/^\/about\/?$/, renderAbout, 'about'],
   [/^\/contact\/?$/, renderContact, 'contact']
 ];
-const NAV = [['/', 'Home', 'home'], ['/gallery', 'Gallery', 'gallery'], ['/stories', 'Stories', 'stories'], ['/awards', 'Awards', 'awards'], ['/about', 'About', 'about'], ['/contact', 'Contact', 'contact']];
+const NAV = [['/', 'Home', 'home'], ['/gallery', 'Gallery', 'gallery'], ['/stories', 'Stories', 'stories'], ['/map', 'Map', 'map'], ['/awards', 'Awards', 'awards'], ['/about', 'About', 'about'], ['/contact', 'Contact', 'contact']];
 const DEFAULT_SITE = { name: 'A. Sungahid Photography', tagline: '', email: null, phone: null, location: null, social: {} };
-const ctx = { site: DEFAULT_SITE, menu: { pages: [], stories: false, awards: false, admin: false }, setTitle, leave: [] };
+const ctx = { site: DEFAULT_SITE, menu: { pages: [], stories: false, awards: false, map: false, admin: false }, setTitle, leave: [] };
 let navId = 0;
 
 function setTitle(page) { document.title = page ? `${page} · ${ctx.site.name}` : ctx.site.name; }
@@ -29,7 +31,7 @@ function setTitle(page) { document.title = page ? `${page} · ${ctx.site.name}` 
 function paintChrome() {
   const s = ctx.site;
   $('#brand').textContent = s.name;
-const m = ctx.menu, show = k => k === 'home' || k === 'gallery' || (k === 'stories' && m.stories) || (k === 'awards' && m.awards) || m.pages.includes(k);
+const m = ctx.menu, show = k => k === 'home' || k === 'gallery' || (k === 'stories' && m.stories) || (k === 'awards' && m.awards) || (k === 'map' && m.map) || m.pages.includes(k);
   $('#nav').replaceChildren(...NAV.filter(([, , k]) => show(k)).map(([href, label, k]) => h('a', { href, 'data-sec': k }, label)),
     m.admin ? h('a', { href: '/admin', class: 'nav-admin', title: 'Shown while the site is in development' }, 'Admin') : null);
   $('#foot').replaceChildren(

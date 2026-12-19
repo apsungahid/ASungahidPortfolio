@@ -19,7 +19,11 @@ const schema = z.object({
   SMTP_PASS: z.string().optional(),
   SMTP_SECURE: z.enum(['true', 'false']).optional(),
   SMTP_FROM: z.string().max(200).optional(),
-  NOTIFY_EMAIL: z.email().optional().or(z.literal(''))
+  NOTIFY_EMAIL: z.email().optional().or(z.literal('')),
+  MAPTILER_KEY: z.string().trim().min(8).max(200).regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, - and _ only').optional(),
+  MAPTILER_MAP: z.string().trim().regex(/^[a-z0-9-]{1,60}$/).default('dataviz-dark'),
+  GEMINI_API_KEY: z.string().trim().min(10).max(200).regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, - and _ only').optional(),
+  GEMINI_MODEL: z.string().trim().regex(/^[a-z0-9.-]{1,60}$/).default('gemini-3.5-flash-lite')
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV === 'production' && (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32)) {
     ctx.addIssue({ code: 'custom', path: ['SESSION_SECRET'], message: 'must be at least 32 characters in production' });
@@ -50,7 +54,11 @@ export function loadConfig(env = process.env) {
     mediaDir: path.join(dataDir, 'media'),
     publicDir: path.join(ROOT, 'public'),
     smtp: c.SMTP_HOST ? { host: c.SMTP_HOST, port: c.SMTP_PORT ?? 587, secure: c.SMTP_SECURE ? c.SMTP_SECURE === 'true' : (c.SMTP_PORT ?? 587) === 465, user: c.SMTP_USER, pass: c.SMTP_PASS, from: c.SMTP_FROM } : null,
-    notifyEmail: c.NOTIFY_EMAIL || null
+    notifyEmail: c.NOTIFY_EMAIL || null,
+    // Map tiles and place search (server side only; the key never reaches the browser).
+    maptiler: c.MAPTILER_KEY ? { key: c.MAPTILER_KEY, map: c.MAPTILER_MAP } : null,
+    // Suggested titles and captions (Google Gemini; server side only).
+    gemini: c.GEMINI_API_KEY ? { key: c.GEMINI_API_KEY, model: c.GEMINI_MODEL } : null
   };
 }
 
