@@ -13,6 +13,7 @@ import { watermarkText, siteName } from '../brand.js';
 import sharp from 'sharp';
 import { suggestWords } from '../ai.js';
 import { aiProviders } from '../llm.js';
+import { PLATFORM_KEYS } from '../../public/js/platforms.js';
 
 // ---- shared field rules ----------------------------------------------------
 const blankToNull = v => (typeof v === 'string' && v.trim() === '' ? null : v);
@@ -38,12 +39,18 @@ const photoPatch = z.object({
 }).partial().strict().refine(v => ('lat' in v) === ('lng' in v) && (v.lat == null) === (v.lng == null), { message: 'Send both latitude and longitude, or neither.', path: ['lat'] });
 
 const phone = z.preprocess(blankToNull, z.string().trim().max(40).regex(/^[+0-9 ()./-]+$/, 'may only contain digits, spaces and + ( ) - . /').nullable());
+// A link: platform from the list, optional display text, an https address (required).
+const link = z.object({
+  platform: z.enum(PLATFORM_KEYS, { message: 'choose a platform from the list' }),
+  label: text(80).optional(),
+  url: z.url({ message: 'must be a full web address' }).max(500).refine(u => u.startsWith('https://'), 'must start with https://')
+}).strict();
 const siteSchema = z.object({
   name: name(80), tagline: text(200), email: z.preprocess(blankToNull, z.email().max(200).nullable()), phone: phone.optional(), location: text(120),
-  social: z.object({ instagram: httpsUrl, facebook: httpsUrl, facebookShare: httpsUrl }).partial().strict().default({})
+  links: z.array(link).max(30).optional()
 }).strict();
-// PATCH: only the fields sent change. social is merged key by key.
-const sitePatch = siteSchema.partial().extend({ social: z.object({ instagram: httpsUrl, facebook: httpsUrl, facebookShare: httpsUrl }).partial().strict().optional() }).strict();
+// PATCH: only the fields sent change (links, when sent, replace the whole list).
+const sitePatch = siteSchema.partial().strict();
 const pageSchema = z.object({
   title: name(80), intro: text(400), body: text(10000), photoId: z.preprocess(blankToNull, id.nullable())
 }).partial({ intro: true, body: true, photoId: true }).strict();
@@ -278,25 +285,25 @@ export function adminRoutes(db, config) {
 
   // ---- site ----
   const siteRow = db.prepare('SELECT * FROM site WHERE id = 1');
-  const saveSite = v => db.prepare(`INSERT INTO site (id, name, tagline, email, phone, location, instagram, facebook, facebook_share)
-      VALUES (1, @name, @tagline, @email, @phone, @location, @instagram, @facebook, @facebookShare)
+  const saveSite = v => db.prepare(`INSERT INTO site (id, name, tagline, email, phone, location, links_json)
+      VALUES (1, @name, @tagline, @email, @phone, @location, @links)
       ON CONFLICT(id) DO UPDATE SET name = excluded.name, tagline = excluded.tagline, email = excluded.email, phone = excluded.phone,
-        location = excluded.location, instagram = excluded.instagram, facebook = excluded.facebook, facebook_share = excluded.facebook_share`).run({
+        location = excluded.location, links_json = excluded.links_json`).run({
     name: v.name, tagline: v.tagline ?? null, email: v.email ?? null, phone: v.phone ?? null, location: v.location ?? null,
-    instagram: v.social.instagram ?? null, facebook: v.social.facebook ?? null, facebookShare: v.social.facebookShare ?? null
+    links: JSON.stringify((v.links || []).map(l => ({ platform: l.platform, label: l.label ?? null, url: l.url })))
   });
   r.get('/site', (req, res) => res.json(S.site(siteRow.get()) ?? null));
   r.put('/site', (req, res) => {
     const v = parse(siteSchema, req.body ?? {});
     const cur = S.site(siteRow.get());
-    saveSite({ ...v, phone: 'phone' in v ? v.phone : cur?.phone }); // PUT without a phone keeps the saved one
+    saveSite({ ...v, phone: 'phone' in v ? v.phone : cur?.phone, links: v.links ?? cur?.links }); // PUT without a phone or links keeps the saved ones
     res.json(S.site(siteRow.get()));
   });
   r.patch('/site', (req, res) => {
     const v = parse(sitePatch, req.body ?? {});
     const cur = S.site(siteRow.get());
     if (!cur && !v.name) throw httpError(409, 'Save the site name first, in Site details.');
-    saveSite({ ...(cur || {}), ...v, social: { ...(cur ? cur.social : {}), ...(v.social || {}) } });
+    saveSite({ ...(cur || {}), ...v });
     res.json(S.site(siteRow.get()));
   });
 

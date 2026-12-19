@@ -3,6 +3,7 @@
 // Every change is saved at once through /api/admin (the server checks everything again).
 import { h, $, api, photoImg, plural, shutter } from './util.js';
 import { loadLeaflet, makeMap } from './map-util.js';
+import { PLATFORMS, EXAMPLE_URL, platformName } from './platforms.js';
 
 const S = { csrf: '', email: '', site: null, albums: [], categories: [], photos: [], pages: [], stories: [], awards: [], tab: 'home', albumFilter: '', editStory: null, features: { map: false, suggest: false } };
 const TABS = [['home', 'Home slideshow'], ['albums', 'Albums'], ['photos', 'Photos'], ['categories', 'Categories'], ['stories', 'Stories'], ['awards', 'Awards & features'], ['pages', 'About & Contact'], ['contests', 'Contests'], ['site', 'Site details']];
@@ -425,8 +426,43 @@ function pickPhoto(title = 'Choose a photo') {
 }
 
 // ---------- About & Contact ----------
+// The site's links (Contact page and footer): one row per link, any number per platform, in this order.
+function linksEditor(links = []) {
+  const rows = h('div', { class: 'links-rows' });
+  const addRow = (l = { platform: 'instagram', label: '', url: '' }) => {
+    const platform = h('select', { 'aria-label': 'Platform' }, PLATFORMS.map(([k, n]) => h('option', { value: k, selected: l.platform === k }, n)));
+    const label = h('input', { type: 'text', maxlength: 80, value: l.label || '', 'aria-label': 'Display text', placeholder: 'Display text, e.g. @yourname' });
+    const url = h('input', { type: 'url', maxlength: 500, value: l.url || '', 'aria-label': 'Link', placeholder: EXAMPLE_URL[l.platform] || 'https://…' });
+    platform.addEventListener('change', () => { url.placeholder = EXAMPLE_URL[platform.value] || 'https://…'; });
+    const row = h('div', { class: 'link-row' }, platform, label, url,
+      btn('Remove', () => row.remove(), 'b ghost small', { 'aria-label': 'Remove this link' }));
+    row.read = () => ({ platform: platform.value, label: label.value.trim(), url: url.value.trim() });
+    rows.append(row);
+    return row;
+  };
+  links.forEach(addRow);
+  const el = h('div', { class: 'f links-edit' }, h('span', {}, 'Links'),
+    h('small', {}, 'Social accounts and other pages, shown on the Contact page and as icons in the footer. Add as many as you like, even several on one platform. The display text is optional.'),
+    h('div', { class: 'link-head', 'aria-hidden': 'true' }, h('small', {}, 'Platform'), h('small', {}, 'Display text'), h('small', {}, 'Link')),
+    rows, h('div', { class: 'row' }, btn('+ Add link', () => addRow().querySelector('select').focus(), 'b small')));
+  const get = () => {
+    const out = [];
+    for (const r of rows.children) {
+      const l = r.read();
+      if (!l.url && !l.label) continue; // an empty row is ignored
+      if (!l.url) throw new Error(`Add the link (https://…) for "${l.label || platformName(l.platform)}", or remove that row.`);
+      if (!/^https:\/\//.test(l.url)) throw new Error(`The link "${l.url}" must start with https://`);
+      out.push(l);
+    }
+    return out;
+  };
+  return { el, get };
+}
+
+
 function pageEditor(pg) {
-  const contact = pg.slug === 'contact', site = S.site || { social: {} };
+  const contact = pg.slug === 'contact', site = S.site || { links: [] };
+  const links = contact ? linksEditor(site.links) : null;
   let photo = pg.photo;
   const preview = h('div', { class: 'pg-photo' });
   const paintPhoto = () => preview.replaceChildren(photo ? thumb(photo, '320px') : h('span', { class: 'muted' }, 'No photo'));
@@ -440,8 +476,7 @@ function pageEditor(pg) {
       field('Email', input('email', site.email, { type: 'email', maxlength: 200 })),
       field('Phone', input('phone', site.phone, { type: 'tel', maxlength: 40, placeholder: '+63 …' })),
       field('Location', input('location', site.location, { maxlength: 120, placeholder: 'e.g. Cebu, Philippines' })),
-      field('Instagram link', input('instagram', site.social.instagram, { type: 'url', placeholder: 'https://www.instagram.com/…' })),
-      field('Facebook page link', input('facebook', site.social.facebook, { type: 'url', placeholder: 'https://www.facebook.com/…' }))) : null,
+      links.el) : null,
     field('Text', h('textarea', { name: 'body', rows: contact ? 5 : 12, maxlength: 10000 }, pg.body || ''), 'Leave an empty line between paragraphs.'),
     h('div', { class: 'f' }, h('span', {}, 'Photo'), preview,
       h('div', { class: 'row' }, btn('Choose photo', async () => { const p = await pickPhoto(contact ? 'Photo for the Contact page' : 'Photo for the About page'); if (p) { photo = p; paintPhoto(); } }),
@@ -453,7 +488,7 @@ function pageEditor(pg) {
     e.preventDefault();
     const fd = new FormData(form);
     act(async () => {
-      if (contact) await call('/site', { method: 'PATCH', body: { email: fd.get('email'), phone: fd.get('phone'), location: fd.get('location'), social: { instagram: fd.get('instagram'), facebook: fd.get('facebook') } } });
+      if (contact) await call('/site', { method: 'PATCH', body: { email: fd.get('email'), phone: fd.get('phone'), location: fd.get('location'), links: links.get() } });
       await call('/pages/' + pg.slug, { method: 'PUT', body: { title: fd.get('title'), intro: fd.get('intro'), body: fd.get('body'), photoId: photo ? photo.id : null } });
     }, contact ? 'Contact page saved' : 'About page saved');
   });
@@ -737,7 +772,7 @@ function panelContests() {
 }
 
 function panelSite() {
-  const s = S.site || { social: {} };
+  const s = S.site || { links: [] };
   const form = h('form', { class: 'site' },
     h('h1', {}, 'Site details'),
     field('Name', input('name', s.name, { required: true, maxlength: 80 }), 'Shown at the top of every page and on the home page.'),

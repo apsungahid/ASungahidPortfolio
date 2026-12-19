@@ -5,8 +5,9 @@ import { createApp } from '../server/app.js';
 
 // A small, known set of rows (no image files): 3 categories, 3 albums (one empty), 4 photos.
 export function seedRows(db) {
-  db.prepare(`INSERT INTO site (id, name, tagline, email, location, instagram, facebook)
-    VALUES (1, 'Test Studio', 'A tagline', 'hello@example.test', 'Cebu', 'https://www.instagram.com/x', 'http://insecure.example/x')`).run();
+  db.prepare(`INSERT INTO site (id, name, tagline, email, location, links_json)
+    VALUES (1, 'Test Studio', 'A tagline', 'hello@example.test', 'Cebu', ?)`)
+    .run(JSON.stringify([{ platform: 'instagram', label: null, url: 'https://www.instagram.com/x' }, { platform: 'facebook', label: 'Page', url: 'http://insecure.example/x' }]));
   const cat = db.prepare('INSERT INTO categories (id, name, slug, sort_order) VALUES (?, ?, ?, ?)');
   [[1, 'Wildlife', 'wildlife'], [2, 'Landscape', 'landscape'], [3, 'Portraits', 'portraits']].forEach(([id, n, s], i) => cat.run(id, n, s, i));
   const album = db.prepare('INSERT INTO albums (id, title, slug, year, blurb, sort_order) VALUES (?, ?, ?, ?, ?, ?)');

@@ -132,3 +132,15 @@ a.b { display: inline-block; text-decoration: none; }
 .c-pick input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--accent); }
 .c-pick small { display: block; overflow-wrap: anywhere; }
 .bad-text { color: var(--bad); }
+
+/* the Contact page's links */
+.links-edit { display: grid; gap: 8px; }
+.link-head, .link-row { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(130px, 1.2fr) minmax(180px, 2fr) auto; gap: 8px; align-items: center; }
+.link-head small { color: var(--mute); }
+.links-rows { display: grid; gap: 8px; }
+.link-row select, .link-row input { width: 100%; min-width: 0; }
+@media (max-width: 700px) {
+  .link-head { display: none; }
+  .link-row { grid-template-columns: 1fr 1fr; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+  .link-row input[type=url] { grid-column: 1 / -1; }
+}

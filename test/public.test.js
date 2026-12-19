@@ -13,7 +13,7 @@ test('GET /api/site is null before setup, then public settings only', async () =
   db.prepare("INSERT INTO users (email, password_hash) VALUES ('owner@example.test', 'secret-hash')").run();
   const res = await request(app).get('/api/site').expect(200);
   assert.deepEqual(res.body, { name: 'Test Studio', tagline: 'A tagline', email: 'hello@example.test', phone: null, location: 'Cebu',
-    social: { instagram: 'https://www.instagram.com/x', facebook: null, facebookShare: null } }); // non-https links are dropped
+    links: [{ platform: 'instagram', label: null, url: 'https://www.instagram.com/x' }] }); // non-https links are dropped
   assert.doesNotMatch(res.text, /owner@example|secret-hash/);
 });
 

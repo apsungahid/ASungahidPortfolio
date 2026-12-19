@@ -2,7 +2,8 @@
 // Pages: /  (home slideshow), /gallery (albums), /gallery/<album> (one album), /stories, /stories/<story>,
 // /awards, /about, /contact. Stories, Awards, About and Contact appear in the menu once they have content.
 // Anything else: not found.
-import { h, $, api, icon, shutter } from './util.js';
+import { h, $, api, icon, shutter, platformIcon } from './util.js';
+import { platformName, linkText } from './platforms.js';
 import { renderHome } from './home.js';
 import { renderGallery, renderAlbum } from './gallery.js';
 import { renderAbout, renderContact } from './pages.js';
@@ -22,7 +23,7 @@ const ROUTES = [
   [/^\/contact\/?$/, renderContact, 'contact']
 ];
 const NAV = [['/', 'Home', 'home'], ['/gallery', 'Gallery', 'gallery'], ['/stories', 'Stories', 'stories'], ['/map', 'Map', 'map'], ['/awards', 'Awards', 'awards'], ['/about', 'About', 'about'], ['/contact', 'Contact', 'contact']];
-const DEFAULT_SITE = { name: 'A. Sungahid Photography', tagline: '', email: null, phone: null, location: null, social: {} };
+const DEFAULT_SITE = { name: 'A. Sungahid Photography', tagline: '', email: null, phone: null, location: null, links: [] };
 const ctx = { site: DEFAULT_SITE, menu: { pages: [], stories: false, awards: false, map: false, admin: false }, setTitle, leave: [] };
 let navId = 0;
 
@@ -40,10 +41,10 @@ const m = ctx.menu, show = k => k === 'home' || k === 'gallery' || (k === 'stori
       h('a', { class: 'foot-admin', href: '/admin' }, 'Admin')));
 }
 
-// Instagram, Facebook and email as icon links (each named for screen readers).
+// The site's links and email as icon links (each named for screen readers, e.g. "Instagram: @name").
 function socialLinks(s, cls = 'social') {
-  const links = [['instagram', 'Instagram', s.social.instagram], ['facebook', 'Facebook', s.social.facebook], ['email', 'Email ' + (s.email || ''), s.email && 'mailto:' + s.email]]
-    .filter(([, , u]) => u);
+  const links = [...(s.links || []).map(l => [platformIcon(l.platform), linkText(l) === platformName(l.platform) ? linkText(l) : `${platformName(l.platform)}: ${linkText(l)}`, l.url]),
+    ['email', 'Email ' + (s.email || ''), s.email && 'mailto:' + s.email]].filter(([, , u]) => u);
   if (!links.length) return null;
   return h('div', { class: cls }, links.map(([ic, label, u]) =>
     h('a', { href: u, 'aria-label': label.trim(), title: label.trim(), ...(u.startsWith('http') ? { rel: 'noopener', target: '_blank' } : {}) }, icon(ic))));
@@ -113,7 +114,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.b
 
 async function boot() {
   const [s, menu] = await Promise.all([api('/api/site').catch(() => null), api('/api/menu').catch(() => null)]);
-  if (s) ctx.site = { ...DEFAULT_SITE, ...s, social: s.social || {} };
+  if (s) ctx.site = { ...DEFAULT_SITE, ...s, links: s.links || [] };
   if (menu) ctx.menu = menu;
   paintChrome();
   route();

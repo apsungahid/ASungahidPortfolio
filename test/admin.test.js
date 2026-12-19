@@ -414,11 +414,12 @@ describe('categories, albums, featured, site, export', () => {
     const s = await setup({ seed: false });
     try {
       const T = r => r.set('X-CSRF-Token', s.token);
-      const site = { name: 'Apsungahid Stories', tagline: '', email: 'hello@example.test', location: '', social: { instagram: 'https://www.instagram.com/apsungahid', facebook: '', facebookShare: null } };
+      const site = { name: 'Apsungahid Stories', tagline: '', email: 'hello@example.test', location: '', links: [{ platform: 'instagram', label: '', url: 'https://www.instagram.com/apsungahid' }] };
       const saved = (await T(s.agent.put('/api/admin/site')).send(site).expect(200)).body;
       assert.equal(saved.tagline, null);
-      assert.equal((await request(s.app).get('/api/site')).body.social.instagram, 'https://www.instagram.com/apsungahid');
-      for (const bad of [{ ...site, name: '' }, { ...site, social: { instagram: 'http://insecure.example' } }, { ...site, email: 'nope' }, { ...site, currency: 'PHP' }]) {
+      assert.deepEqual((await request(s.app).get('/api/site')).body.links, [{ platform: 'instagram', label: null, url: 'https://www.instagram.com/apsungahid' }]);
+      for (const bad of [{ ...site, name: '' }, { ...site, links: [{ platform: 'instagram', url: 'http://insecure.example' }] }, { ...site, links: [{ platform: 'myspace', url: 'https://x.example' }] },
+        { ...site, links: [{ platform: 'other', label: 'x' }] }, { ...site, email: 'nope' }, { ...site, currency: 'PHP' }]) {
         await T(s.agent.put('/api/admin/site')).send(bad).expect(400);
       }
     } finally { s.cleanup(); }
@@ -458,13 +459,17 @@ describe('About & Contact pages, site patch', () => {
     } finally { s.cleanup(); }
   });
 
-  test('site PATCH changes only the fields sent, merges social links, and checks the phone', async () => {
+  test('site PATCH changes only the fields sent, replaces the link list, and checks the phone', async () => {
     const s = await setup();
     try {
       const T = r => r.set('X-CSRF-Token', s.token);
-      const out = (await T(s.agent.patch('/api/admin/site')).send({ phone: '+63 912 345 6789', social: { facebook: 'https://www.facebook.com/x' } }).expect(200)).body;
+      const before = (await T(s.agent.patch('/api/admin/site')).send({ phone: '+63 912 345 6789' }).expect(200)).body;
+      assert.deepEqual(before.links, [{ platform: 'instagram', label: null, url: 'https://www.instagram.com/x' }], 'links kept when not sent');
+      const links = [{ platform: 'instagram', label: '@studio', url: 'https://www.instagram.com/studio' }, { platform: 'instagram', label: '@studio.weddings', url: 'https://www.instagram.com/studio.weddings' },
+        { platform: 'other', label: '', url: 'https://example.org/portfolio' }];
+      const out = (await T(s.agent.patch('/api/admin/site')).send({ links }).expect(200)).body;
       assert.equal(out.phone, '+63 912 345 6789'); assert.equal(out.name, 'Test Studio'); assert.equal(out.email, 'hello@example.test');
-      assert.deepEqual(out.social, { instagram: 'https://www.instagram.com/x', facebook: 'https://www.facebook.com/x', facebookShare: null });
+      assert.deepEqual(out.links, links.map(l => ({ ...l, label: l.label || null })), 'two accounts on one platform, in order');
       await T(s.agent.patch('/api/admin/site')).send({ phone: 'call me' }).expect(400);
       await T(s.agent.patch('/api/admin/site')).send({ name: '' }).expect(400);
       // PUT without a phone keeps it

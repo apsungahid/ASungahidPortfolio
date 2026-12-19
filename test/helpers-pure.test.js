@@ -34,3 +34,14 @@ test('mediaUrls is null without a file, and a rebuilt photo gets new file names'
   assert.equal(m.src, '/media/f00d-r2-1600.jpg');
   assert.equal(m.large, '/media/f00d-r2-2048.webp');
 });
+
+test('link platforms: names, display text when none is given, "Other" last', async () => {
+  const { PLATFORMS, platformName, linkText } = await import('../public/js/platforms.js');
+  assert.equal(PLATFORMS.at(-1)[0], 'other');
+  assert.equal(platformName('x'), 'X (Twitter)');
+  assert.equal(linkText({ platform: 'instagram', label: null, url: 'https://www.instagram.com/apsungahid/' }), '@apsungahid');
+  assert.equal(linkText({ platform: 'tiktok', label: null, url: 'https://www.tiktok.com/@shots' }), '@shots');
+  assert.equal(linkText({ platform: 'facebook', label: null, url: 'https://www.facebook.com/page' }), 'Facebook');
+  assert.equal(linkText({ platform: 'other', label: null, url: 'https://www.example.org/x' }), 'example.org');
+  assert.equal(linkText({ platform: 'instagram', label: 'Weddings', url: 'https://www.instagram.com/w' }), 'Weddings');
+});

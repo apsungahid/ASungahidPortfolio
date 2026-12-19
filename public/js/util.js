@@ -67,8 +67,21 @@ const ICONS = {
     svgEl('circle', { cx: 17.3, cy: 6.7, r: 1.1, fill: 'currentColor', stroke: 'none' })],
   facebook: () => [svgEl('path', { d: 'M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4v2.2H8v3h2.4V21z', fill: 'currentColor', stroke: 'none' })],
   email: () => [svgEl('rect', { x: 3, y: 5, width: 18, height: 14, rx: 2 }), svgEl('path', { d: 'm3.5 6.5 8.5 6.5 8.5-6.5' })],
-  phone: () => [svgEl('path', { d: 'M6.6 3.5h3l1.5 4-2 1.3a11 11 0 0 0 6.1 6.1l1.3-2 4 1.5v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z' })]
+  phone: () => [svgEl('path', { d: 'M6.6 3.5h3l1.5 4-2 1.3a11 11 0 0 0 6.1 6.1l1.3-2 4 1.5v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z' })],
+  youtube: () => [svgEl('rect', { x: 2.5, y: 5.5, width: 19, height: 13, rx: 4 }), svgEl('path', { d: 'M10 9.2v5.6l4.8-2.8z', fill: 'currentColor', stroke: 'none' })],
+  tiktok: () => [svgEl('path', { d: 'M14 3.5v11a3.5 3.5 0 1 1-3.5-3.5' }), svgEl('path', { d: 'M14 3.5c.4 2.4 2.2 4.1 4.8 4.3' })],
+  x: () => [svgEl('path', { d: 'M5 4.5l14 15M19 4.5l-14 15' })],
+  linkedin: () => [svgEl('rect', { x: 3, y: 3, width: 18, height: 18, rx: 3 }), svgEl('path', { d: 'M8 10.5V17M8 7.3v.1M12 17v-6.5M12 13.5a2.6 2.6 0 0 1 5 0V17' })],
+  chat: () => [svgEl('path', { d: 'M4.5 19.5l1.2-3.6A8 8 0 1 1 8.6 18.6z' })],
+  send: () => [svgEl('path', { d: 'M21 3.5 3 10.8l6.6 2.4L19 6.5l-7.4 8.2.3 5.8 3.4-4.2' })],
+  play: () => [svgEl('rect', { x: 3, y: 4.5, width: 18, height: 15, rx: 3 }), svgEl('path', { d: 'M10 9v6l5-3z', fill: 'currentColor', stroke: 'none' })],
+  globe: () => [svgEl('circle', { cx: 12, cy: 12, r: 9 }), svgEl('path', { d: 'M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' })],
+  link: () => [svgEl('path', { d: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1' }), svgEl('path', { d: 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1' })]
 };
+// The icon for each link platform; platforms without their own use a general one.
+const PLATFORM_ICON = { instagram: 'instagram', threads: 'instagram', facebook: 'facebook', messenger: 'chat', whatsapp: 'chat', viber: 'chat', telegram: 'send',
+  youtube: 'youtube', vimeo: 'play', tiktok: 'tiktok', x: 'x', linkedin: 'linkedin', website: 'globe' };
+export const platformIcon = key => PLATFORM_ICON[key] || 'link';
 // A small line icon; decorative, so the link or button around it must carry the name.
 export function icon(name, size = 20) {
   return svgEl('svg', { class: 'icon', viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor',

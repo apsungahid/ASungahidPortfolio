@@ -84,8 +84,9 @@ export async function seedDemo(db, dirs, { reset = false, photos: limit = Infini
 
   return db.transaction(() => {
     const S = DEMO.site;
-    db.prepare(`INSERT INTO site (id, name, tagline, email, location, instagram, facebook, facebook_share)
-      VALUES (1, @name, @tagline, @email, @location, @instagram, @facebook, @facebookShare)`).run(S);
+    db.prepare(`INSERT INTO site (id, name, tagline, email, location, links_json)
+      VALUES (1, @name, @tagline, @email, @location, @links)`).run({ ...S, links: JSON.stringify([
+      { platform: 'instagram', label: null, url: S.instagram }, { platform: 'facebook', label: null, url: S.facebook }, { platform: 'facebook', label: 'Share page', url: S.facebookShare }]) });
     const catId = new Map(), catSlugs = new Set();
     DEMO.categories.forEach((name, i) => { const s = uniqueSlug(name, catSlugs); catSlugs.add(s); catId.set(name, db.prepare('INSERT INTO categories (name, slug, sort_order) VALUES (?, ?, ?)').run(name, s, i).lastInsertRowid); });
     const albumIds = [], albumSlugs = new Set();

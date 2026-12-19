@@ -1,5 +1,6 @@
 // Row -> JSON shapes for the API. Pure, so routes and tests share them.
 import { mediaUrls } from './media.js';
+import { PLATFORM_KEYS } from '../public/js/platforms.js';
 
 export function json(text, fallback) {
   if (text == null || text === '') return fallback;
@@ -15,7 +16,9 @@ export const site = row => row && ({
   email: row.email,
   phone: row.phone ?? null,
   location: row.location,
-  social: { instagram: httpsOnly(row.instagram), facebook: httpsOnly(row.facebook), facebookShare: httpsOnly(row.facebook_share) }
+  // Links in the owner's order; only https links with a known platform are ever shown.
+  links: arr(row.links_json).filter(l => l && httpsOnly(l.url) && PLATFORM_KEYS.includes(l.platform))
+    .map(l => ({ platform: l.platform, label: typeof l.label === 'string' && l.label.trim() ? l.label.trim() : null, url: l.url }))
 });
 
 // Default titles for pages that have not been saved yet (admin only).
