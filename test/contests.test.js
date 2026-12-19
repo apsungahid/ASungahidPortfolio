@@ -49,6 +49,10 @@ test('Markdown contests are read loosely and checked', () => {
   assert.match(problems[0], /Bad date contest.*not a date/);
   assert.match(problems[1], /appears twice/);
   assert.match(parseContestsMarkdown('just text').problems[0], /No contests found/);
+  // Any heading level, group headings and numbered titles, as AIs often write them.
+  const ai = parseContestsMarkdown('# Contests\n\n## International\n\n### 1. Sony World Photography Awards 2027 – Single Image\n- Organiser: World Photography Organisation\n- Link: https://www.worldphoto.org/x\n- Deadline: 2027-01-05\n- Entry fee: Free\n\n### Local Contest\n1. **Deadline**: 2027-03-01\n');
+  assert.deepEqual(ai.items.map(i => [i.title, i.deadline, i.free]), [['Sony World Photography Awards 2027 – Single Image', '2027-01-05', 1], ['Local Contest', '2027-03-01', null]]);
+  assert.deepEqual(ai.problems, []);
   assert.equal(toIsoDate('2027-02-30'), null);
   assert.equal(toIsoDate('Feb 3rd, 2027'), '2027-02-03');
   // What we write can be read back.

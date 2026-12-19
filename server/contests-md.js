@@ -1,5 +1,6 @@
 // The Markdown format for photo contests: read (imports, content/contests.md) and write (the research
-// prompt and its template). Pure: no I/O. One contest per "## " heading, then "- Field: value" lines:
+// prompt and its template). Pure: no I/O. One contest per heading ("## ", "### "... any level), then
+// "- Field: value" lines. Headings with no field lines under them (a title, "## International") are skipped:
 //
 //   ## Contest title
 //   - Organiser: Example Photo Society
@@ -58,7 +59,7 @@ const toUrl = v => { const m = clean(v).match(/https?:\/\/[^\s)>\]]+/); return m
 
 // Normalises one contest (from Markdown or the AI) to the stored shape. Returns { item } or { problem }.
 export function normaliseContest(raw) {
-  const title = clean(raw.title).replace(/^#+\s*/, '').slice(0, LIMITS.title);
+  const title = clean(raw.title).replace(/^#+\s*/, '').replace(/^\d+[.)]\s+/, '').slice(0, LIMITS.title);
   if (!title) return { problem: 'a contest without a title' };
   const item = { ref: slugify(raw.ref || title), title };
   for (const [k] of FIELDS) {
@@ -73,25 +74,30 @@ export function normaliseContest(raw) {
   return { item };
 }
 
-// Markdown -> { items, problems }. Text before the first "## " (a title, instructions) is ignored.
+// Markdown -> { items, problems }. Text before the first heading is ignored, and so is any heading
+// without field lines (a document title, a group heading such as "## International").
 export function parseContestsMarkdown(md) {
   const items = [], problems = [], seen = new Set();
-  const sections = String(md ?? '').replace(/\r\n?/g, '\n').split(/^##(?!#)\s+/m).slice(1);
+  const sections = String(md ?? '').replace(/\r\n?/g, '\n').split(/^#{1,6}[ \t]+/m).slice(1);
   for (const sec of sections) {
     const [head, ...lines] = sec.split('\n');
     const raw = { title: head };
+    let fields = 0;
     for (const line of lines) {
-      const m = line.match(/^\s*[-*]\s*\**([^:*]+?)\**\s*:\**\s*(.*)$/);
+      // Lines indented 4+ spaces (or a tab) are a code block in Markdown, such as an example: not read.
+      const m = line.match(/^ {0,3}(?:[-*+]|\d+[.)])?\s*\**([^:*]+?)\**\s*:\**\s*(.*)$/);
       if (!m) continue;
       const k = FIELD_OF.get(clean(m[1]).toLowerCase());
+      if (k) fields++;
       if (k && !raw[k]) raw[k] = m[2];
     }
+    if (!fields) continue;
     const r = normaliseContest(raw);
     if (r.problem) { problems.push(r.problem); continue; }
     if (seen.has(r.item.ref)) { problems.push(`"${r.item.title}" appears twice; the first one is used`); continue; }
     seen.add(r.item.ref); items.push(r.item);
   }
-  if (!sections.length && String(md ?? '').trim()) problems.push('No contests found: each contest must start with a "## " heading.');
+  if (!items.length && !problems.length && String(md ?? '').trim()) problems.push('No contests found: each contest needs a heading (## or ###) followed by lines such as "- Deadline: 2027-02-28".');
   return { items, problems };
 }
 

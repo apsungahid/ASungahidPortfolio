@@ -19,5 +19,6 @@ indent):
     - Eligibility: Who can enter
     - Details: Anything else worth knowing
 
-Dates are YYYY-MM-DD. Scope is Local or International. Only the heading is required.
+Dates are YYYY-MM-DD. Scope is Local or International. A contest needs its heading and at least one
+"- Field:" line; headings without any (like this file's title) are skipped. "###" headings work too.
 
