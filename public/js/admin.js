@@ -25,7 +25,8 @@ async function act(fn, okMsg) {
 }
 async function loadAll() {
   const [site, albums, categories, photos, pages, stories, awards, features] = await Promise.all([call('/site'), call('/albums'), call('/categories'), call('/photos'), call('/pages'), call('/stories'), call('/awards'), call('/features')]);
-  const [contests, contestPrefs] = await Promise.all([call('/contests'), call('/contest-settings')]);
+  const [contests, contestPrefs, storage] = await Promise.all([call('/contests'), call('/contest-settings'), call('/storage')]);
+  S.storage = storage;
   Object.assign(S, { site, albums, categories, photos, pages, stories, awards, features, contests, contestPrefs });
 }
 const thumb = (p, size = '160px') => (p ? photoImg(p, { sizes: size, alt: '' }) : h('span', { class: 'ph' }));
@@ -271,18 +272,73 @@ const detailBody = (fd, loc) => ({ title: fd.get('title'), caption: fd.get('capt
 // Upload: choose photos, then each one gets a card at once to fill in its title, caption, description
 // and location while it uploads. "Save details" stores every card. One request per photo, so one bad
 // file does not stop the rest.
+// ---------- storage ----------
+const fmtBytes = n => { const u = ['bytes', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (i < 2 ? Math.round(n) : n.toFixed(n < 10 ? 2 : 1)) + ' ' + u[i]; };
+// Bytes an upload will take: the originals plus their web copies (the copies' share as seen so far).
+const uploadNeed = bytes => { const st = S.storage; const ratio = st && st.originals > 0 ? st.copies / st.originals : 0.3; return Math.round(bytes * (1 + ratio)); };
+function storageLeft() { const st = S.storage; return st && st.planBytes ? st.planBytes - st.total : null; }
+
+// The line under the upload's file field: what the chosen photos need and whether they fit the plan.
+function uploadFit(files) {
+  if (!files.length || !S.storage) return null;
+  const need = uploadNeed(files.reduce((n, f) => n + f.size, 0)), left = storageLeft(), disk = S.storage.disk;
+  const parts = [`${plural(files.length, 'photo')}: about ${fmtBytes(need)} including web copies.`];
+  let level = '';
+  if (left != null) {
+    if (need > left) { level = 'bad'; parts.push(`That is more than the ${fmtBytes(Math.max(0, left))} left in your plan (over by ${fmtBytes(need - Math.max(0, left))}).`); }
+    else { parts.push(`${fmtBytes(left - need)} of your plan will be left.`); if ((S.storage.total + need) / S.storage.planBytes > 0.9) level = 'warn'; }
+  } else parts.push('Set your plan\'s storage in Site details to see if it fits.');
+  if (disk && need > disk.free) { level = 'bad'; parts.push(`The disk only has ${fmtBytes(disk.free)} free.`); }
+  return h('p', { class: 'fit ' + level }, parts.join(' '));
+}
+
+function storagePanel() {
+  const st = S.storage;
+  if (!st) return null;
+  const pct = st.planBytes ? Math.min(100, (st.total / st.planBytes) * 100) : null;
+  const level = pct == null ? '' : pct >= 95 ? 'bad' : pct >= 80 ? 'warn' : '';
+  const perPhoto = st.photos ? (st.originals + st.copies) / st.photos : null;
+  const left = storageLeft();
+  const planIn = h('input', { name: 'planGb', type: 'number', min: 0.1, step: 0.1, max: 100000, value: st.planGb ?? '', placeholder: 'e.g. 25', 'aria-describedby': 'plan-help' });
+  const form = h('form', { class: 'storage' },
+    h('h2', {}, 'Storage'),
+    st.planBytes ? h('div', { class: 'meter ' + level, role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(pct), 'aria-label': 'Storage used' }, h('span', { style: null })) : null,
+    h('p', {}, h('b', {}, fmtBytes(st.total)), st.planBytes ? ` used of ${fmtBytes(st.planBytes)} (${pct < 1 ? pct.toFixed(1) : Math.round(pct)}%). ` : ' used by the site. ',
+      left != null && perPhoto ? (left > 0 ? `Room for about ${Math.floor(left / perPhoto).toLocaleString()} more photos like the ones so far.` : 'Your plan is full.') : ''),
+    h('ul', { class: 'st-parts' },
+      h('li', {}, h('span', {}, `Original photos (${st.photos})`), h('b', {}, fmtBytes(st.originals))),
+      h('li', {}, h('span', {}, 'Web copies shown to visitors'), h('b', {}, fmtBytes(st.copies))),
+      h('li', {}, h('span', {}, 'Database'), h('b', {}, fmtBytes(st.database))),
+      h('li', {}, h('span', {}, 'Other files in the data folder'), h('b', {}, fmtBytes(st.other)))),
+    st.disk ? h('p', { class: 'muted' }, `${st.production ? 'The server\'s disk' : 'This computer\'s disk (in development)'}: ${fmtBytes(st.disk.free)} free of ${fmtBytes(st.disk.size)}.`) : null,
+    field('Your plan\'s storage (GB)', planIn),
+    h('small', { id: 'plan-help', class: 'muted' }, 'The storage of your hosting plan, e.g. 25 for a 25 GB server. The system and the app also need about 3–5 GB of it, so the site can use a little less. Uploads warn you when photos would not fit.'),
+    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'b primary' }, 'Save'), st.planGb ? btn('Clear', () => act(() => call('/storage', { method: 'PUT', body: { planGb: null } }), 'Plan size cleared'), 'b ghost') : null));
+  const bar = form.querySelector('.meter span'); if (bar) bar.style.width = pct + '%';
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const v = Number(planIn.value);
+    if (!planIn.value || !(v > 0)) { toast('Enter the plan\'s storage in GB, e.g. 25.', true); return; }
+    act(() => call('/storage', { method: 'PUT', body: { planGb: v } }), 'Plan size saved');
+  });
+  return form;
+}
+
 function uploadBox() {
   const status = h('p', { class: 'muted', role: 'status' });
+  const fit = h('div', { 'aria-live': 'polite' });
   const cards = h('div', { class: 'up-cards' });
   const saveAll = h('button', { type: 'button', class: 'b primary', hidden: true }, 'Save details');
   const done = h('div', { class: 'row up-done', hidden: true }, saveAll, h('small', {}, 'Saves the title, caption, description and location of each new photo.'));
   const form = h('form', { class: 'upload' },
     h('h2', {}, 'Upload photos'),
     field('Photos', input('files', '', { type: 'file', multiple: true, accept: 'image/jpeg,image/png,image/webp,image/avif', required: true }), 'JPEG, PNG, WebP or AVIF, up to 25 MB each. On iPhone, export as JPEG first.'),
+    fit,
     field('Album', albumSelect('albumId', /^\d+$/.test(S.albumFilter) ? S.albumFilter : '', 'No album (choose later)')),
     categoryChecks(),
     field('New category', input('newCategory', '', { maxlength: 40, placeholder: 'e.g. Underwater' }), 'Optional. Added to the list and given to these photos.'),
     h('div', { class: 'row' }, h('button', { type: 'submit', class: 'b primary' }, 'Upload')), status);
+  form.elements.files.addEventListener('change', () => fit.replaceChildren(...[uploadFit([...form.elements.files.files])].filter(Boolean)));
   const list = [];
 
   form.addEventListener('submit', async e => {
@@ -320,7 +376,8 @@ function uploadBox() {
       }
       URL.revokeObjectURL(c.url);
     }
-    b.disabled = false; status.textContent = ''; form.elements.files.value = '';
+    b.disabled = false; status.textContent = ''; form.elements.files.value = ''; fit.replaceChildren();
+    call('/storage').then(st => { S.storage = st; }).catch(() => {}); // so the next upload's check counts these photos
     toast(`${plural(ok, 'photo')} uploaded${failed ? `, ${failed} failed` : ''}`, failed > 0);
     done.hidden = saveAll.hidden = !list.some(c => c.photo);
     await loadAll(); // the lists update when the details are saved
@@ -784,7 +841,7 @@ function panelSite() {
     const fd = new FormData(form);
     act(() => call('/site', { method: 'PATCH', body: { name: fd.get('name'), tagline: fd.get('tagline') } }), 'Site details saved');
   });
-  return form;
+  return h('div', {}, form, storagePanel());
 }
 
 // ---------- start ----------

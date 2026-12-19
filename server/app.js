@@ -7,6 +7,7 @@ import { adminRoutes } from './routes/admin.js';
 import { publicContentRoutes, adminContentRoutes } from './content.js';
 import { tileRoutes, placeRoutes } from './maps.js';
 import { contestRoutes } from './contests.js';
+import { storageRoutes } from './storage.js';
 import { pageMeta } from './meta.js';
 import { sessionMiddleware, authRoutes, requireAdmin, csrf } from './auth.js';
 
@@ -53,6 +54,7 @@ export function createApp({ config, db }) {
   app.use('/api/admin', signedIn, csrf, adminContentRoutes(db));
   app.use('/api/admin', signedIn, csrf, placeRoutes(config));
   app.use('/api/admin', signedIn, csrf, contestRoutes(db, config));
+  app.use('/api/admin', signedIn, csrf, storageRoutes(db, config));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 

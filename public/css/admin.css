@@ -144,3 +144,12 @@ a.b { display: inline-block; text-decoration: none; }
   .link-row { grid-template-columns: 1fr 1fr; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
   .link-row input[type=url] { grid-column: 1 / -1; }
 }
+
+/* storage */
+.storage { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); display: grid; gap: 10px; max-width: 640px; }
+.meter { height: 10px; border-radius: 99px; background: var(--bg2); border: 1px solid var(--line); overflow: hidden; }
+.meter span { display: block; height: 100%; background: #6f9a5d; }
+.meter.warn span { background: var(--amber); } .meter.bad span { background: var(--bad); }
+.st-parts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.st-parts li { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dashed var(--line); padding: 3px 0; }
+.fit { margin: -4px 0 10px; font-size: .9rem; color: var(--mute); } .fit.warn { color: var(--amber); } .fit.bad { color: var(--bad); }
