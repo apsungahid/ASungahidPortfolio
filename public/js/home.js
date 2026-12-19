@@ -1,7 +1,7 @@
 // Home: a dimmed collage of photos filling the screen, each at its own shape (portrait or landscape),
-// with the site name, tagline and a "View gallery" button. Every 10 s one of the featured photos (chosen
-// and ordered in the admin) lifts out of the collage, grows on top at full brightness, and later drops
-// back into its place as the next one rises. Featured photos take turns in a random order.
+// with the site name, tagline and a "View gallery" button. Every 10 s one photo of the collage, chosen at random
+// (each once per round), lifts out of the collage, grows on top at full brightness, and later drops
+// back into its place as the next one rises. Featured photos (chosen in the admin) come first in the collage.
 // Hovering the enlarged photo pauses; clicking it opens the viewer; clicking a collage photo enlarges it.
 // The grow and shrink play for everyone (owner's decision); with "reduce motion" on they are slower and
 // gentler, and the collage does not drift (site.css).
@@ -88,7 +88,7 @@ export async function renderHome(root, ctx) {
     busy = false;
     if (!ctx.alive()) return;
     const fig = h('figure', { class: 'spot', title: 'Open ' + p.title }, img);
-    fig.addEventListener('click', () => { const i = stars.indexOf(p); openLightbox(i >= 0 ? stars : [p], Math.max(0, i), fig); });
+    fig.addEventListener('click', () => { const i = pool.indexOf(p); openLightbox(i >= 0 ? pool : [p], Math.max(0, i), fig); });
     fig.addEventListener('mouseenter', () => { paused = true; });
     fig.addEventListener('mouseleave', () => { paused = false; });
     place(fig, box);
@@ -104,10 +104,10 @@ export async function renderHome(root, ctx) {
   }
   // The next featured photo (random order, each once per round) that has a tile fully on screen.
   function next() {
-    for (let tries = 0; tries < stars.length * 2 + 2; tries++) {
-      if (!bag.length) bag = shuffle(stars);
+    for (let tries = 0; tries < pool.length * 2 + 2; tries++) {
+      if (!bag.length) bag = shuffle(pool);
       const p = bag.pop();
-      if (cur && cur.p.id === p.id && stars.length > 1) continue;
+      if (cur && cur.p.id === p.id && pool.length > 1) continue;
       const options = tiles.filter(t => t.photo.id === p.id && visible(t));
       if (options.length) return options[Math.floor(Math.random() * options.length)];
     }
@@ -128,6 +128,6 @@ export async function renderHome(root, ctx) {
   window.addEventListener('resize', onResize);
 
   root.replaceChildren(hero);
-  if (stars.length) schedule(1200);
+  if (pool.length) schedule(1200);
   ctx.onLeave(() => { clearTimeout(timer); window.removeEventListener('resize', onResize); });
 }
