@@ -20,9 +20,9 @@ const schema = z.object({
   SMTP_SECURE: z.enum(['true', 'false']).optional(),
   SMTP_FROM: z.string().max(200).optional(),
   NOTIFY_EMAIL: z.email().optional().or(z.literal('')),
-  MAPTILER_KEY: z.string().trim().min(8).max(200).regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, - and _ only').optional(),
+  MAPTILER_KEY: z.string().trim().min(8).max(300).regex(/^[A-Za-z0-9._-]+$/, 'letters, digits, . - and _ only').optional(),
   MAPTILER_MAP: z.string().trim().regex(/^[a-z0-9-]{1,60}$/).default('dataviz-dark'),
-  GEMINI_API_KEY: z.string().trim().min(10).max(200).regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, - and _ only').optional(),
+  GEMINI_API_KEY: z.string().trim().min(10).max(300).regex(/^[A-Za-z0-9._-]+$/, 'letters, digits, . - and _ only').optional(), // newer Google keys contain dots
   GEMINI_MODEL: z.string().trim().regex(/^[a-z0-9.-]{1,60}$/).default('gemini-3.5-flash-lite')
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV === 'production' && (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32)) {

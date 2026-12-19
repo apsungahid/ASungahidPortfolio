@@ -7,6 +7,7 @@ import { httpError } from './validate.js';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 const TIMEOUT_MS = 30000;
+export const RETRY_MS = 1500;
 
 const out = z.object({
   title: z.string().trim().min(1).transform(s => s.replace(/^["'“]+|["'”.]+$/g, '').slice(0, 120)),
@@ -38,20 +39,24 @@ export function buildPrompt(ctx = {}) {
 export async function suggestWords(config, jpeg, ctx) {
   const g = config.gemini;
   if (!g) throw httpError(503, 'Suggestions are not set up yet: add GEMINI_API_KEY to .env and restart.');
+  const body = {
+    contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: jpeg.toString('base64') } }, { text: buildPrompt(ctx) }] }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema: { type: 'OBJECT', properties: { title: { type: 'STRING' }, caption: { type: 'STRING' }, alt: { type: 'STRING' } }, required: ['title', 'caption', 'alt'] }
+    }
+  };
+  const send = () => fetch(`${API}/${g.model}:generateContent`, {
+    method: 'POST', signal: AbortSignal.timeout(TIMEOUT_MS),
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': g.key }, body: JSON.stringify(body)
+  });
   let res;
   try {
-    res = await fetch(`${API}/${g.model}:generateContent`, {
-      method: 'POST', signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': g.key },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: jpeg.toString('base64') } }, { text: buildPrompt(ctx) }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema: { type: 'OBJECT', properties: { title: { type: 'STRING' }, caption: { type: 'STRING' }, alt: { type: 'STRING' } }, required: ['title', 'caption', 'alt'] }
-        }
-      })
-    });
+    res = await send();
+    // The free tier is sometimes briefly busy: try once more after a short pause.
+    if (res.status === 500 || res.status === 503) { await new Promise(r => setTimeout(r, RETRY_MS)); res = await send(); }
   } catch { throw httpError(502, 'The suggestion service could not be reached. Try again in a moment.'); }
+  if (res.status === 500 || res.status === 503) throw httpError(503, 'Google\'s free service is busy right now. Try again in a minute.');
   if (res.status === 429) throw httpError(429, 'The free suggestion limit has been reached for now. Try again in a minute (or tomorrow, if the daily limit is used up).');
   if (res.status === 400 || res.status === 401 || res.status === 403) {
     const msg = (await res.json().catch(() => null))?.error?.message || '';

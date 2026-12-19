@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import { makeApp } from './helpers.js';
 import { saveUser } from '../server/auth.js';
 import { buildPrompt } from '../server/ai.js';
+import { placeName } from '../server/maps.js';
 
 const EMAIL = 'owner@example.test', PASSWORD = 'correct horse battery';
 const KEYS = { MAPTILER_KEY: 'mt_test_key_123', GEMINI_API_KEY: 'gm_test_key_1234567' };
@@ -112,6 +113,12 @@ test('suggest sends a small copy of the photo to Gemini and returns words withou
 
     t.mock.method(globalThis, 'fetch', async () => reply({ error: { message: 'quota' } }, 429));
     assert.match((await s.agent.post(`/api/admin/photos/${pid}/suggest`).set('X-CSRF-Token', s.token).send({}).expect(429)).body.error, /free suggestion limit/);
+    // Busy once, then fine: retried automatically. Busy twice: a clear message.
+    let calls = 0;
+    t.mock.method(globalThis, 'fetch', async () => (++calls === 1 ? reply({}, 503) : reply({ candidates: [{ content: { parts: [{ text: JSON.stringify({ title: 'Again', caption: 'c', alt: 'a' }) }] } }] })));
+    assert.equal((await s.agent.post(`/api/admin/photos/${pid}/suggest`).set('X-CSRF-Token', s.token).send({}).expect(200)).body.title, 'Again');
+    t.mock.method(globalThis, 'fetch', async () => reply({}, 503));
+    assert.match((await s.agent.post(`/api/admin/photos/${pid}/suggest`).set('X-CSRF-Token', s.token).send({}).expect(503)).body.error, /busy/);
     t.mock.method(globalThis, 'fetch', async () => reply({ candidates: [{ content: { parts: [{ text: 'not json' }] } }] }));
     await s.agent.post(`/api/admin/photos/${pid}/suggest`).set('X-CSRF-Token', s.token).send({}).expect(502);
     await s.agent.post(`/api/admin/photos/${pid}/suggest`).send({}).expect(403); // CSRF token required
@@ -123,4 +130,11 @@ test('the suggestion prompt includes what is known and never asks to invent name
   const p = buildPrompt({ siteName: 'A. Sungahid Photography', album: 'Wildlife', location: 'Olango', year: 2024, categories: ['Birds'], hint: 'a shrike' });
   for (const s of ['A. Sungahid Photography', 'Album: Wildlife', 'Place: Olango', 'Year: 2024', 'Categories: Birds', "Photographer's note: a shrike", 'certain', 'watermark']) assert.ok(p.includes(s), s);
   assert.ok(!buildPrompt({}).includes('already knows'));
+});
+
+test('place names are short: place, town, province, country', () => {
+  const ctx = [{ id: 'municipality.1', text: 'Oslob' }, { id: 'county.2', text: 'Cebu' }, { id: 'region.3', text: 'Central Visayas' }, { id: 'timezone.4', text: 'Asia/Manila' }, { id: 'country.5', text: 'Philippines' }];
+  assert.equal(placeName({ text: 'Tan-awan', context: ctx }), 'Tan-awan, Oslob, Cebu, Philippines');
+  assert.equal(placeName({ text: 'Cebu City', context: [{ id: 'region.3', text: 'Central Visayas' }, { id: 'country.5', text: 'Philippines' }] }), 'Cebu City, Central Visayas, Philippines');
+  assert.equal(placeName({ text: 'Oslob', place_name: 'Oslob, Cebu, Philippines' }), 'Oslob, Cebu, Philippines');
 });

@@ -28,8 +28,15 @@ async function get(url, as = 'json') {
   return as === 'json' ? res.json() : Buffer.from(await res.arrayBuffer());
 }
 
-// "Oslob, Cebu, Philippines" from a MapTiler geocoding feature.
-const placeName = f => String(f.place_name_en || f.place_name || f.text || '').slice(0, 120);
+// A short place name from a MapTiler geocoding feature: the place, its town, province and country,
+// e.g. "Tan-awan, Oslob, Cebu, Philippines" (MapTiler's full name also lists regions and time zones).
+export function placeName(f) {
+  const ctx = Array.isArray(f.context) ? f.context : [];
+  const part = kind => { const c = ctx.find(x => String(x.id || '').split('.')[0] === kind); return c ? (c.text_en || c.text) : null; };
+  const own = f.text_en || f.text;
+  const parts = own && ctx.length ? [own, part('municipality'), part('county') || part('region'), part('country')] : [f.place_name_en || f.place_name || own];
+  return [...new Set(parts.filter(Boolean))].join(', ').slice(0, 120);
+}
 const toPlace = f => Array.isArray(f.center) && f.center.length === 2 ? { name: placeName(f), lat: +f.center[1].toFixed(6), lng: +f.center[0].toFixed(6) } : null;
 
 const TILE_RE = /^(\d{1,7})(@2x)?\.png$/;
@@ -75,7 +82,8 @@ export function placeRoutes(config) {
   r.get('/places/reverse', async (req, res, next) => {
     try {
       const mt = need(config), { lat, lng } = parse(reverseQuery, req.query);
-      const data = await get(`${API}/geocoding/${lng},${lat}.json?key=${encodeURIComponent(mt.key)}&limit=1&language=en`);
+      // Town level: the nearest road or shop makes a poor photo location.
+      const data = await get(`${API}/geocoding/${lng},${lat}.json?key=${encodeURIComponent(mt.key)}&types=municipality,locality,place&language=en`);
       const f = (data.features || [])[0];
       res.json({ name: f ? placeName(f) : null, lat, lng });
     } catch (e) { next(e); }
