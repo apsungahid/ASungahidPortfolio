@@ -1,7 +1,7 @@
 // Home: a dimmed collage of photos filling the screen, each at its own shape (portrait or landscape),
 // with the site name, tagline and a "View gallery" button. Every 10 s one photo of the collage, chosen at random
 // (each once per round), lifts out of the collage, grows on top at full brightness, and later drops
-// back into its place as the next one rises. Featured photos (chosen in the admin) come first in the collage.
+// back into its place as the next one rises. The collage holds only the photos chosen in Admin › Home slideshow.
 // Hovering the enlarged photo pauses; clicking it opens the viewer; clicking a collage photo enlarges it.
 // The grow and shrink play for everyone (owner's decision); with "reduce motion" on they are slower and
 // gentler, and the collage does not drift (site.css).
@@ -17,14 +17,12 @@ const shuffle = list => { const a = [...list]; for (let i = a.length - 1; i > 0;
 const columnsFor = w => (w >= 1200 ? 6 : w >= 900 ? 5 : w >= 600 ? 4 : 3);
 
 export async function renderHome(root, ctx) {
+  // Only the photos chosen in Admin › Home slideshow (repeated to fill the screen); none chosen yet: the newest.
   const featured = await api('/api/featured');
-  // A few featured photos would repeat a lot in the collage, so other photos fill it in.
-  const others = featured.length < 16 ? await api('/api/photos') : [];
+  const pool = featured.length ? featured : (await api('/api/photos')).slice(0, 12);
   if (!ctx.alive()) return;
   ctx.setTitle('');
   const s = ctx.site;
-  const stars = featured.length ? featured : others.slice(0, 8); // nothing featured yet: the newest uploads
-  const pool = [...stars, ...others.filter(p => !stars.some(f => f.id === p.id))].slice(0, 40);
 
   // Enough tiles to cover the screen (and the slow drift), cycling through the photos in mixed order.
   const W = window.innerWidth, H = window.innerHeight, cols = columnsFor(W);

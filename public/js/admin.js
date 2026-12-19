@@ -109,8 +109,7 @@ function panelHome() {
   const save = list => act(() => call('/featured', { method: 'PUT', body: { ids: list } }), 'Slideshow saved');
   return h('section', {},
     h('h1', {}, 'Home slideshow'),
-    h('p', { class: 'muted' }, 'These photos fill the home page, one after another, in this order. ',
-      featured.length ? '' : 'None chosen yet, so the home page shows your newest photos.'),
+    featured.length ? null : h('p', { class: 'muted' }, 'None chosen yet, so the home page shows your newest photos.'),
     featured.length ? h('ol', { class: 'list' }, featured.map((p, i) => h('li', { class: 'item' }, h('span', { class: 'th' }, thumb(p)),
       h('div', { class: 'grow' }, h('b', {}, p.title), h('small', {}, albumName(p.albumId))),
       btn('↑', () => save(move(ids, i, -1)), 'b icon', { 'aria-label': 'Move ' + p.title + ' up', disabled: i === 0 }),
