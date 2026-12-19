@@ -162,7 +162,7 @@ test('when Gemini fails, OpenAI writes the words; with both failing, both reason
     assert.match(openaiBody.input[0].content[1].image_url, /^data:image\/jpeg;base64,/);
     openaiStatus = 429;
     const both = await s.agent.post(`/api/admin/photos/${pid}/suggest`).set('X-CSRF-Token', s.token).send({}).expect(503);
-    assert.match(both.body.error, /^Gemini: .*ChatGPT: The OpenAI credit is used up/);
+    assert.match(both.body.error, /^Gemini: [^\n]+\nChatGPT: The OpenAI credit is used up/);
     t.mock.method(globalThis, 'fetch', async url => String(url).includes('generativelanguage') ? reply({}, 429)
       : new Response(JSON.stringify({ error: { code: 'rate_limit_exceeded', type: 'tokens', message: 'Rate limit reached. You can increase your rate limit by adding a payment method.' } }), { status: 429, headers: { 'retry-after': '25221' } }));
     assert.match((await s.agent.post(`/api/admin/photos/${pid}/suggest`).set('X-CSRF-Token', s.token).send({}).expect(503)).body.error, /ChatGPT: OpenAI's limit for this account is used up for about 7 hours/);
@@ -178,5 +178,8 @@ test('when Gemini fails, OpenAI writes the words; with both failing, both reason
     assert.equal(found.provider, 'openai');
     assert.deepEqual(found.items.map(i => [i.title, i.linkOk]), [['Open Contest', true]]);
     assert.deepEqual(openaiBody.tools, [{ type: 'web_search' }]);
+    t.mock.method(globalThis, 'fetch', async () => reply({}, 429));
+    const failed = (await s.agent.post('/api/admin/contests/find').set('X-CSRF-Token', s.token).send({}).expect(503)).body.error;
+    assert.match(failed, /^Gemini: Google's free plan has no web search[^\n]*\nChatGPT: [^\n]+\n\nMeanwhile: download "Research prompt \(\.md\)"/);
   } finally { s.cleanup(); only.cleanup(); }
 });

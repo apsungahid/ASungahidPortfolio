@@ -69,7 +69,7 @@ textarea { resize: vertical; }
 .dlg-form { padding: 20px 22px; } .dlg-form h2 { margin-top: 0; }
 .edit-th { height: 180px; background: #000; border-radius: 6px; overflow: hidden; margin-bottom: 14px; } .edit-th img { object-fit: contain; }
 
-#toast { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 20px); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 6px; opacity: 0; transition: .2s; pointer-events: none; max-width: 90vw; z-index: 50; }
+#toast { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 20px); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 6px; opacity: 0; transition: .2s; pointer-events: none; max-width: min(90vw, 560px); white-space: pre-line; line-height: 1.45; z-index: 50; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); } #toast.bad { background: var(--bad); color: #1a0a06; }
 @media (max-width: 600px) { .two { grid-template-columns: 1fr; } .item .b { padding: 6px 9px; } }
 

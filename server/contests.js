@@ -118,7 +118,11 @@ export async function findContests(config, { prefs, known, today = todayIso() })
       if (!list) throw httpError(502, 'The search came back in an unexpected form. Try again.');
       return list;
     }
-  }, 'The contest search is not set up yet: add GEMINI_API_KEY or OPENAI_API_KEY to .env and restart.');
+  }, 'The contest search is not set up yet: add GEMINI_API_KEY or OPENAI_API_KEY to .env and restart.').catch(e => {
+    // Every service failed: point to the way that always works.
+    if (e.expose && !/not set up/.test(e.message)) e.message += '\n\nMeanwhile: download "Research prompt (.md)", paste it into Claude or ChatGPT, then use "Import Markdown".';
+    throw e;
+  });
   const items = [];
   for (const raw of arr.slice(0, 15)) {
     if (!raw || typeof raw !== 'object') continue;
@@ -142,7 +146,7 @@ async function geminiSearch(g, prompt) {
   } catch { throw httpError(502, 'The contest search could not reach Google. Try again in a moment.'); }
   if (res.status === 500 || res.status === 503) throw httpError(503, 'Google\'s free service is busy right now. Try again in a minute.');
   // On Google's free plan, web search is "not available" for current models and answers 429.
-  if (res.status === 429) throw httpError(429, 'Google refused the web search: its free plan does not include search (or this month\'s limit is used up). Use "Research prompt (.md)" with Claude or ChatGPT and then "Import Markdown", or turn on billing for the key in Google AI Studio.');
+  if (res.status === 429) throw httpError(429, 'Google\'s free plan has no web search (turn on billing for the key in Google AI Studio to use it).');
   if (res.status === 404) throw httpError(502, `The model "${g.searchModel}" is not available. Set GEMINI_SEARCH_MODEL in .env to a current Gemini model.`);
   if (!res.ok) { const m = (await res.json().catch(() => null))?.error?.message || ''; throw httpError(502, `The contest search failed${m ? ': ' + m.slice(0, 200) : '.'}`); }
   const data = await res.json().catch(() => null);

@@ -13,7 +13,8 @@ const call = (path, opts = {}) => api('/api/admin' + path, { ...opts, headers: {
 let toastTimer = 0;
 function toast(msg, bad = false) {
   const t = $('#toast'); t.textContent = msg; t.className = 'on' + (bad ? ' bad' : '');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, 3500);
+  // Long error messages stay up long enough to read.
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, bad ? Math.min(15000, 3500 + msg.length * 40) : 3500);
 }
 async function refresh() { await loadAll(); render(); }
 // Runs a change, shows the result, and reloads the lists so every tab stays current.

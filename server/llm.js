@@ -21,7 +21,7 @@ export async function withFallback(config, fns, notSetUp) {
   }
   if (errors.length === 1) throw errors[0][1];
   const busy = errors.some(([, e]) => e.status === 429 || e.status === 503);
-  throw httpError(busy ? 503 : 502, errors.map(([n, e]) => `${AI_NAMES[n]}: ${e.message}`).join(' '));
+  throw httpError(busy ? 503 : 502, errors.map(([n, e]) => `${AI_NAMES[n]}: ${e.message}`).join('\n'));
 }
 
 // One OpenAI Responses API call; returns the answer's text. Errors are written for the owner.
