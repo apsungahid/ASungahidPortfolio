@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { Router } from 'express';
 import { z } from 'zod';
 import { parse, httpError } from './validate.js';
+import { withFallback, openaiText } from './llm.js';
 import { normaliseContest, parseContestsMarkdown, researchPrompt, FIELDS } from './contests-md.js';
 
 const STATUSES = ['watching', 'entered', 'results', 'skipped'];
@@ -105,12 +106,30 @@ async function linkWorks(url) {
   } catch { return false; }
 }
 
+// Returns { items, provider }: normalised candidates from the first service that answers.
 export async function findContests(config, { prefs, known, today = todayIso() }) {
-  const g = config.gemini;
-  if (!g) throw httpError(503, 'The contest search is not set up yet: add GEMINI_API_KEY to .env and restart.');
   const prompt = researchPrompt({ prefs, known, today }).split('Format (copy it exactly')[0] +
     `Answer ONLY with a JSON array (no other text), at most 15 items, each an object with these string fields: title, ${FIELDS.map(([k]) => k).join(', ')}. ` +
     'scope is "Local" or "International"; opens and deadline are YYYY-MM-DD; url is the official contest page.';
+  const { result: arr, provider } = await withFallback(config, {
+    gemini: g => geminiSearch(g, prompt),
+    openai: async o => {
+      const list = firstJsonArray(await openaiText(o, { model: o.searchModel, tools: [{ type: 'web_search' }], input: prompt }, { timeout: 120000 }));
+      if (!list) throw httpError(502, 'The search came back in an unexpected form. Try again.');
+      return list;
+    }
+  }, 'The contest search is not set up yet: add GEMINI_API_KEY or OPENAI_API_KEY to .env and restart.');
+  const items = [];
+  for (const raw of arr.slice(0, 15)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const r = normaliseContest(Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v == null ? '' : String(v)])));
+    if (r.item && (!r.item.deadline || r.item.deadline >= today)) items.push(r.item);
+  }
+  const checks = await Promise.all(items.map(it => linkWorks(it.url)));
+  return { items: items.map((it, i) => ({ ...it, linkOk: checks[i] })), provider };
+}
+
+async function geminiSearch(g, prompt) {
   let res;
   const send = () => fetch(`${GEMINI}/${g.searchModel}:generateContent`, {
     method: 'POST', signal: AbortSignal.timeout(60000),
@@ -127,17 +146,9 @@ export async function findContests(config, { prefs, known, today = todayIso() })
   if (res.status === 404) throw httpError(502, `The model "${g.searchModel}" is not available. Set GEMINI_SEARCH_MODEL in .env to a current Gemini model.`);
   if (!res.ok) { const m = (await res.json().catch(() => null))?.error?.message || ''; throw httpError(502, `The contest search failed${m ? ': ' + m.slice(0, 200) : '.'}`); }
   const data = await res.json().catch(() => null);
-  const textOut = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
-  const arr = firstJsonArray(textOut);
+  const arr = firstJsonArray(data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '');
   if (!arr) throw httpError(502, 'The search came back in an unexpected form. Try again.');
-  const items = [];
-  for (const raw of arr.slice(0, 15)) {
-    if (!raw || typeof raw !== 'object') continue;
-    const r = normaliseContest(Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v == null ? '' : String(v)])));
-    if (r.item && (!r.item.deadline || r.item.deadline >= today)) items.push(r.item);
-  }
-  const checks = await Promise.all(items.map(it => linkWorks(it.url)));
-  return items.map((it, i) => ({ ...it, linkOk: checks[i] }));
+  return arr;
 }
 
 export function contestRoutes(db, config) {
@@ -194,7 +205,7 @@ export function contestRoutes(db, config) {
 
   // AI search: candidates for the owner to tick (nothing saved).
   r.post('/contests/find', async (req, res, next) => {
-    try { res.json({ items: preview(await findContests(config, { prefs: store.prefs(), known: known() })) }); }
+    try { const r = await findContests(config, { prefs: store.prefs(), known: known() }); res.json({ items: preview(r.items), provider: r.provider }); }
     catch (e) { next(e); }
   });
 

@@ -33,7 +33,7 @@ test('without keys: no map in the menu, tiles and places answer 503, the admin k
     assert.equal((await request(s.app).get('/api/menu').expect(200)).body.map, false);
     await request(s.app).get('/api/tiles/3/4/2.png').expect(503);
     await s.agent.get('/api/admin/places?q=Oslob').expect(503);
-    assert.deepEqual((await s.agent.get('/api/admin/features').expect(200)).body, { map: false, suggest: false });
+    assert.deepEqual((await s.agent.get('/api/admin/features').expect(200)).body, { map: false, suggest: false, ai: [] });
     const sug = await s.agent.post('/api/admin/photos/1/suggest').set('X-CSRF-Token', s.token).send({}).expect(res => assert.ok([400, 503].includes(res.status)));
     assert.ok(sug.body.error);
     await request(s.app).get('/map').expect(404);
@@ -101,7 +101,7 @@ test('suggest sends a small copy of the photo to Gemini and returns words withou
       return reply({ candidates: [{ content: { parts: [{ text: JSON.stringify({ title: '"Blue hour over the bay."', caption: 'Calm water before dawn.', alt: 'A calm blue sea under a clear sky.' }) }] } }] });
     });
     const res = await s.agent.post(`/api/admin/photos/${pid}/suggest`).set('X-CSRF-Token', s.token).send({ hint: 'taken from the ferry' }).expect(200);
-    assert.deepEqual(res.body, { title: 'Blue hour over the bay', caption: 'Calm water before dawn.', alt: 'A calm blue sea under a clear sky.' });
+    assert.deepEqual(res.body, { title: 'Blue hour over the bay', caption: 'Calm water before dawn.', alt: 'A calm blue sea under a clear sky.', provider: 'gemini' });
     assert.match(sent.url, /models\/gemini-3\.5-flash-lite:generateContent$/);
     assert.equal(sent.opts.headers['x-goog-api-key'], 'gm_test_key_1234567');
     const img = Buffer.from(sent.body.contents[0].parts[0].inline_data.data, 'base64');
@@ -137,4 +137,43 @@ test('place names are short: place, town, province, country', () => {
   assert.equal(placeName({ text: 'Tan-awan', context: ctx }), 'Tan-awan, Oslob, Cebu, Philippines');
   assert.equal(placeName({ text: 'Cebu City', context: [{ id: 'region.3', text: 'Central Visayas' }, { id: 'country.5', text: 'Philippines' }] }), 'Cebu City, Central Visayas, Philippines');
   assert.equal(placeName({ text: 'Oslob', place_name: 'Oslob, Cebu, Philippines' }), 'Oslob, Cebu, Philippines');
+});
+
+test('when Gemini fails, OpenAI writes the words; with both failing, both reasons are shown', async t => {
+  const OPENAI_KEY = 'sk-test_openai_key_0123456789';
+  const s = await setup({ ...KEYS, OPENAI_API_KEY: OPENAI_KEY });
+  const only = await setup({ OPENAI_API_KEY: OPENAI_KEY, AI_ORDER: 'openai,gemini' });
+  try {
+    assert.deepEqual((await s.agent.get('/api/admin/features')).body.ai, ['gemini', 'openai']);
+    const jpg = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#335577' } }).jpeg().toBuffer();
+    const pid = (await s.agent.post('/api/admin/photos').set('X-CSRF-Token', s.token).attach('files', jpg, 'sea.jpg').expect(201)).body.photos[0].id;
+    let openaiBody, openaiAuth, openaiStatus = 200;
+    t.mock.method(globalThis, 'fetch', async (url, opts) => {
+      if (String(url).includes('generativelanguage')) return reply({ error: { message: 'quota' } }, 429);
+      openaiBody = JSON.parse(opts.body); openaiAuth = opts.headers.Authorization;
+      if (openaiStatus !== 200) return reply({ error: { code: 'credit_balance_exhausted', type: 'insufficient_quota', message: 'no credit' } }, openaiStatus);
+      return reply({ output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ title: 'Quiet bay', caption: 'Still water.', alt: 'A calm sea.' }) }] }] });
+    });
+    const res = await s.agent.post(`/api/admin/photos/${pid}/suggest`).set('X-CSRF-Token', s.token).send({}).expect(200);
+    assert.deepEqual(res.body, { title: 'Quiet bay', caption: 'Still water.', alt: 'A calm sea.', provider: 'openai' });
+    assert.equal(openaiAuth, 'Bearer ' + OPENAI_KEY);
+    assert.equal(openaiBody.model, 'gpt-6-luna');
+    assert.equal(openaiBody.text.format.type, 'json_schema');
+    assert.match(openaiBody.input[0].content[1].image_url, /^data:image\/jpeg;base64,/);
+    openaiStatus = 429;
+    const both = await s.agent.post(`/api/admin/photos/${pid}/suggest`).set('X-CSRF-Token', s.token).send({}).expect(503);
+    assert.match(both.body.error, /^Gemini: .*ChatGPT: The OpenAI credit is used up/);
+    // Contest search: OpenAI with its web search tool.
+    openaiStatus = 200;
+    t.mock.method(globalThis, 'fetch', async (url, opts) => {
+      url = String(url);
+      if (url.includes('generativelanguage')) return reply({}, 429);
+      if (url.includes('api.openai.com')) { openaiBody = JSON.parse(opts.body); return reply({ output: [{ type: 'web_search_call' }, { type: 'message', content: [{ type: 'output_text', text: JSON.stringify([{ title: 'Open Contest', url: 'https://good.example/c', deadline: '2099-01-31', fee: 'Free' }]) }] }] }); }
+      return reply('', 200, 'text/html');
+    });
+    const found = (await only.agent.post('/api/admin/contests/find').set('X-CSRF-Token', only.token).send({}).expect(200)).body;
+    assert.equal(found.provider, 'openai');
+    assert.deepEqual(found.items.map(i => [i.title, i.linkOk]), [['Open Contest', true]]);
+    assert.deepEqual(openaiBody.tools, [{ type: 'web_search' }]);
+  } finally { s.cleanup(); only.cleanup(); }
 });

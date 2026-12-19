@@ -23,7 +23,7 @@ npm install --ignore-scripts  # Windows without Visual Studio build tools: the p
 copy .env.example .env        # then set SESSION_SECRET (the file says how to generate one)
 npm run create-admin          # your email + a password of 12+ characters
 npm start                     # http://localhost:3000 ; admin at http://localhost:3000/admin
-npm test                      # expect 84 passing
+npm test                      # expect 85 passing
 ```
 
 - `npm start` rather than `npm run dev`: watch mode restarts the server whenever a file changes.
@@ -83,6 +83,15 @@ A private list of contests you can enter, with deadlines, fees and your own stat
 4. **Find contests:** asks Google's AI to search the web. Google's free plan does not include web search, so this needs billing turned on for your Gemini key in Google AI Studio (then 5,000 searches a month are free; a weekly search costs nothing).
 
 Imports never change your status, result or notes, and never delete anything.
+
+## ChatGPT as a fallback AI
+
+Suggested words and Find contests ask Gemini first; if Gemini fails (no credit, limit reached, busy), they ask OpenAI (ChatGPT's API). To turn it on:
+
+1. Sign in at platform.openai.com (the ChatGPT Plus subscription does not pay for this; it is separate).
+2. Settings › Billing: add prepaid credit (about $5 lasts a long time here) and, if you like, turn off auto-recharge.
+3. API keys › Create new secret key, then put it in `.env` as `OPENAI_API_KEY=...` and restart the site.
+4. Optional: `AI_ORDER=openai,gemini` asks ChatGPT first; `OPENAI_MODEL` / `OPENAI_SEARCH_MODEL` change the model (default gpt-6-luna).
 
 ## Other commands
 

@@ -1,9 +1,11 @@
-// Suggested title, caption and description for a photo, written by Google Gemini (free tier) from a
+// Suggested title, caption and description for a photo, written by Google Gemini (free tier), or by
+// OpenAI when Gemini fails (llm.js tries them in order), from a
 // small copy of the photo plus what the admin already knows (album, place, year, camera, a hint).
 // Server side only: the key stays in .env. Nothing is saved: the admin reviews the words first.
 // The image sent is a 1024px copy made from the original without any metadata (no GPS).
 import { z } from 'zod';
 import { httpError } from './validate.js';
+import { withFallback, openaiText } from './llm.js';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 const TIMEOUT_MS = 30000;
@@ -36,11 +38,32 @@ export function buildPrompt(ctx = {}) {
   ].filter(Boolean).join('\n');
 }
 
+const readWords = text => {
+  try { return out.parse(JSON.parse(text)); } catch { throw httpError(502, 'The suggestion came back in an unexpected form. Try again.'); }
+};
+
+// { title, caption, alt, provider }: provider is the service that wrote them.
 export async function suggestWords(config, jpeg, ctx) {
-  const g = config.gemini;
-  if (!g) throw httpError(503, 'Suggestions are not set up yet: add GEMINI_API_KEY to .env and restart.');
+  const prompt = buildPrompt(ctx);
+  const { result, provider } = await withFallback(config, {
+    gemini: g => geminiWords(g, jpeg, prompt),
+    openai: o => openaiWords(o, jpeg, prompt)
+  }, 'Suggestions are not set up yet: add GEMINI_API_KEY or OPENAI_API_KEY to .env and restart.');
+  return { ...result, provider };
+}
+
+async function openaiWords(o, jpeg, prompt) {
+  const str = { type: 'string' };
+  return readWords(await openaiText(o, {
+    model: o.model,
+    input: [{ role: 'user', content: [{ type: 'input_text', text: prompt }, { type: 'input_image', image_url: 'data:image/jpeg;base64,' + jpeg.toString('base64'), detail: 'low' }] }],
+    text: { format: { type: 'json_schema', name: 'photo_words', strict: true, schema: { type: 'object', properties: { title: str, caption: str, alt: str }, required: ['title', 'caption', 'alt'], additionalProperties: false } } }
+  }, { timeout: TIMEOUT_MS }));
+}
+
+async function geminiWords(g, jpeg, prompt) {
   const body = {
-    contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: jpeg.toString('base64') } }, { text: buildPrompt(ctx) }] }],
+    contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: jpeg.toString('base64') } }, { text: prompt }] }],
     generationConfig: {
       responseMimeType: 'application/json',
       responseSchema: { type: 'OBJECT', properties: { title: { type: 'STRING' }, caption: { type: 'STRING' }, alt: { type: 'STRING' } }, required: ['title', 'caption', 'alt'] }
@@ -67,7 +90,5 @@ export async function suggestWords(config, jpeg, ctx) {
   const data = await res.json().catch(() => null);
   const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
   if (!text) throw httpError(502, data?.promptFeedback?.blockReason ? 'The suggestion service would not describe this photo.' : 'The suggestion service gave no answer. Try again.');
-  let parsed;
-  try { parsed = out.parse(JSON.parse(text)); } catch { throw httpError(502, 'The suggestion came back in an unexpected form. Try again.'); }
-  return parsed;
+  return readWords(text);
 }

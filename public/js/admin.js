@@ -42,6 +42,7 @@ document.addEventListener('click', e => {
   const d = e.target.closest && e.target.closest('input[type=date]');
   if (d && typeof d.showPicker === 'function') { try { d.showPicker(); } catch { /* not allowed here: typing still works */ } }
 });
+const AI_NAME = { gemini: 'Gemini', openai: 'ChatGPT' };
 const btn = (label, onclick, cls = 'b', attrs = {}) => h('button', { type: 'button', class: cls, onclick, ...attrs }, label);
 const move = (list, i, d) => { const a = [...list]; const j = i + d; if (j < 0 || j >= a.length) return a; [a[i], a[j]] = [a[j], a[i]]; return a; };
 
@@ -246,11 +247,11 @@ function suggestRow(form, getId) {
     try {
       const r = await call(`/photos/${pid}/suggest`, { method: 'POST', body: hint.value.trim() ? { hint: hint.value.trim() } : {} });
       form.elements.title.value = r.title; form.elements.caption.value = r.caption; form.elements.alt.value = r.alt;
-      status.textContent = 'Suggested: check and change the words, then save.';
+      status.textContent = `Suggested by ${AI_NAME[r.provider] || 'the AI'}: check and change the words, then save.`;
     } catch (e) { status.textContent = e.message; if (e.status === 401) showLogin(); }
     finally { go.disabled = false; }
   }, 'b small');
-  if (!S.features.suggest) return h('div', { class: 'suggest' }, h('small', {}, 'Add GEMINI_API_KEY to .env to get suggested titles and captions.'));
+  if (!S.features.suggest) return h('div', { class: 'suggest' }, h('small', {}, 'Add GEMINI_API_KEY or OPENAI_API_KEY to .env to get suggested titles and captions.'));
   return h('div', { class: 'suggest' }, h('div', { class: 'row' }, hint, go), status);
 }
 
@@ -673,7 +674,7 @@ function findContests() {
   const wait = h('dialog', { class: 'dlg' }, h('div', { class: 'dlg-form' }, h('h2', {}, 'Finding contests…'), shutter('Searching the web'), h('p', { class: 'muted' }, 'This can take up to a minute.')));
   document.body.append(wait); wait.showModal();
   call('/contests/find', { method: 'POST', body: {} })
-    .then(r => { wait.close(); wait.remove(); importPreview('Contests found', r.items, [], 'ai', 'Found by Google\'s AI search. It can be wrong: open each link and check the dates and rules before you enter.'); })
+    .then(r => { wait.close(); wait.remove(); importPreview('Contests found', r.items, [], 'ai', `Found by ${AI_NAME[r.provider] || 'an AI'} searching the web. It can be wrong: open each link and check the dates and rules before you enter.`); })
     .catch(e => { wait.close(); wait.remove(); toast(e.message, true); if (e.status === 401) showLogin(); });
 }
 
@@ -718,7 +719,7 @@ function panelContests() {
   return h('section', {},
     h('div', { class: 'row between' }, h('h1', {}, 'Photo contests'),
       h('div', { class: 'row' },
-        btn('Find contests', findContests, 'b primary', { disabled: !S.features.suggest, title: S.features.suggest ? 'Search the web with Google\'s AI (free, daily limit)' : 'Add GEMINI_API_KEY to .env' }),
+        btn('Find contests', findContests, 'b primary', { disabled: !S.features.suggest, title: S.features.suggest ? 'Search the web with ' + S.features.ai.map(n => AI_NAME[n]).join(', then ') : 'Add GEMINI_API_KEY or OPENAI_API_KEY to .env' }),
         h('a', { class: 'b', href: '/api/admin/contests/prompt.md', download: 'find-photo-contests.md' }, 'Research prompt (.md)'),
         btn('Import Markdown', importMarkdown),
         btn('Add contest', () => dialog('Add a contest', contestForm(), async fd => { await call('/contests', { method: 'POST', body: contestBody(fd) }); await saved('Contest added')(); })))),

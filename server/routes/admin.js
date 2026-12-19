@@ -12,6 +12,7 @@ import { processImage, removePhotoFiles, MAX_FILE_BYTES, MAX_FILES } from '../im
 import { watermarkText, siteName } from '../brand.js';
 import sharp from 'sharp';
 import { suggestWords } from '../ai.js';
+import { aiProviders } from '../llm.js';
 
 // ---- shared field rules ----------------------------------------------------
 const blankToNull = v => (typeof v === 'string' && v.trim() === '' ? null : v);
@@ -177,7 +178,7 @@ export function adminRoutes(db, config) {
   });
 
   // Which optional services are set up in .env (the admin hides what is not).
-  r.get('/features', (req, res) => res.json({ map: !!config.maptiler, suggest: !!config.gemini }));
+  r.get('/features', (req, res) => res.json({ map: !!config.maptiler, suggest: aiProviders(config).length > 0, ai: aiProviders(config) }));
 
   // Suggested title, caption and description (Google Gemini). Nothing is saved here.
   const suggestBody = z.object({ hint: text(300) }).partial().strict();
@@ -186,7 +187,7 @@ export function adminRoutes(db, config) {
       const pid = parse(id, req.params.id);
       const row = mustExist(q.photoRow, pid, 'Photo');
       const { hint } = parse(suggestBody, req.body ?? {});
-      if (!config.gemini) throw httpError(503, 'Suggestions are not set up yet: add GEMINI_API_KEY to .env and restart.');
+      if (!aiProviders(config).length) throw httpError(503, 'Suggestions are not set up yet: add GEMINI_API_KEY or OPENAI_API_KEY to .env and restart.');
       if (!row.file) throw httpError(400, 'This photo has no image file to describe.');
       let jpeg;
       try { jpeg = await sharp(path.join(dirs.uploadsDir, row.file)).rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer(); }

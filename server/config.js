@@ -26,7 +26,12 @@ const schema = z.object({
   GEMINI_MODEL: z.string().trim().regex(/^[a-z0-9.-]{1,60}$/).default('gemini-3.5-flash-lite'),
   // The contest search uses Google Search through Gemini. Google's free plan does not include search on
   // current models; with billing on, 5,000 searches a month are free (then charged).
-  GEMINI_SEARCH_MODEL: z.string().trim().regex(/^[a-z0-9.-]{1,60}$/).default('gemini-3.5-flash-lite')
+  GEMINI_SEARCH_MODEL: z.string().trim().regex(/^[a-z0-9.-]{1,60}$/).default('gemini-3.5-flash-lite'),
+  // OpenAI (ChatGPT's API, prepaid credit): asked when Gemini fails, or first if AI_ORDER says so.
+  OPENAI_API_KEY: z.string().trim().min(20).max(400).regex(/^[A-Za-z0-9._-]+$/, 'letters, digits, . - and _ only').optional(),
+  OPENAI_MODEL: z.string().trim().regex(/^[a-z0-9.-]{1,60}$/).default('gpt-6-luna'),
+  OPENAI_SEARCH_MODEL: z.string().trim().regex(/^[a-z0-9.-]{1,60}$/).default('gpt-6-luna'),
+  AI_ORDER: z.string().trim().regex(/^(gemini|openai)(,(gemini|openai))?$/, 'gemini,openai or openai,gemini').default('gemini,openai')
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV === 'production' && (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32)) {
     ctx.addIssue({ code: 'custom', path: ['SESSION_SECRET'], message: 'must be at least 32 characters in production' });
@@ -62,6 +67,8 @@ export function loadConfig(env = process.env) {
     maptiler: c.MAPTILER_KEY ? { key: c.MAPTILER_KEY, map: c.MAPTILER_MAP } : null,
     // Suggested titles and captions (Google Gemini; server side only).
     gemini: c.GEMINI_API_KEY ? { key: c.GEMINI_API_KEY, model: c.GEMINI_MODEL, searchModel: c.GEMINI_SEARCH_MODEL } : null,
+    openai: c.OPENAI_API_KEY ? { key: c.OPENAI_API_KEY, model: c.OPENAI_MODEL, searchModel: c.OPENAI_SEARCH_MODEL } : null,
+    aiOrder: [...new Set(c.AI_ORDER.split(','))],
     contestsFile: path.join(ROOT, 'content', 'contests.md')
   };
 }
