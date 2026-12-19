@@ -163,6 +163,9 @@ test('when Gemini fails, OpenAI writes the words; with both failing, both reason
     openaiStatus = 429;
     const both = await s.agent.post(`/api/admin/photos/${pid}/suggest`).set('X-CSRF-Token', s.token).send({}).expect(503);
     assert.match(both.body.error, /^Gemini: .*ChatGPT: The OpenAI credit is used up/);
+    t.mock.method(globalThis, 'fetch', async url => String(url).includes('generativelanguage') ? reply({}, 429)
+      : new Response(JSON.stringify({ error: { code: 'rate_limit_exceeded', type: 'tokens', message: 'Rate limit reached. You can increase your rate limit by adding a payment method.' } }), { status: 429, headers: { 'retry-after': '25221' } }));
+    assert.match((await s.agent.post(`/api/admin/photos/${pid}/suggest`).set('X-CSRF-Token', s.token).send({}).expect(503)).body.error, /ChatGPT: OpenAI's limit for this account is used up for about 7 hours/);
     // Contest search: OpenAI with its web search tool.
     openaiStatus = 200;
     t.mock.method(globalThis, 'fetch', async (url, opts) => {

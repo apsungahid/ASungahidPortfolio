@@ -40,7 +40,15 @@ export async function openaiText(o, body, { timeout = 60000 } = {}) {
     if (res.status === 429 && (/credit|quota|spend_limit/.test(code) || type === 'insufficient_quota')) {
       throw httpError(429, 'The OpenAI credit is used up (or a spending limit was reached). Add credit at platform.openai.com, Settings › Billing.');
     }
-    if (res.status === 429) throw httpError(429, 'OpenAI is limiting requests right now. Try again in a minute.');
+    if (res.status === 429) {
+      // A long wait means the account's allowance is used up (accounts without a payment method get very little).
+      const wait = Number(res.headers.get('retry-after')) || 0;
+      if (wait > 300 || /payment method/i.test(String(err.message))) {
+        const hours = Math.max(1, Math.round(wait / 3600));
+        throw httpError(429, `OpenAI's limit for this account is used up${wait ? ` for about ${hours} hour${hours === 1 ? '' : 's'}` : ''}. Adding a payment method and credit at platform.openai.com, Settings › Billing, raises it.`);
+      }
+      throw httpError(429, 'OpenAI is limiting requests right now. Try again in a minute.');
+    }
     if (res.status === 404 || code === 'model_not_found') throw httpError(502, `The model "${body.model}" is not available on OpenAI. Set the OpenAI model in .env to a current one.`);
     if (res.status >= 500) throw httpError(503, 'OpenAI is busy right now. Try again in a minute.');
     throw httpError(502, `OpenAI refused the request${err.message ? ': ' + String(err.message).slice(0, 200) : '.'}`);
