@@ -111,11 +111,9 @@ function panelHome() {
     h('h1', {}, 'Home slideshow'),
     h('p', { class: 'muted' }, 'The home page is a collage of your photos. The ones chosen here always sit at the top, where they are always seen; photos from your gallery fill the rest. Every 10 seconds a photo from the collage, picked at random, grows out of its place to be seen large, then shrinks back as the next one grows. ',
       featured.length ? '' : 'None chosen yet, so the collage uses gallery photos only.'),
-    featured.length ? h('ol', { class: 'list' }, featured.map((p, i) => h('li', { class: 'item' }, h('span', { class: 'th' }, thumb(p)),
+    featured.length ? h('ul', { class: 'list' }, featured.map(p => h('li', { class: 'item' }, h('span', { class: 'th' }, thumb(p)),
       h('div', { class: 'grow' }, h('b', {}, p.title), h('small', {}, albumName(p.albumId))),
-      btn('↑', () => save(move(ids, i, -1)), 'b icon', { 'aria-label': 'Move ' + p.title + ' up', disabled: i === 0 }),
-      btn('↓', () => save(move(ids, i, 1)), 'b icon', { 'aria-label': 'Move ' + p.title + ' down', disabled: i === featured.length - 1 }),
-      btn('Remove', () => save(ids.filter(x => x !== p.id)), 'b ghost')))) : null,
+      btn('Remove', () => save(ids.filter(x => x !== p.id)), 'b ghost', { 'aria-label': 'Remove ' + p.title + ' from the home page' })))) : null,
     h('h2', {}, 'Add to the slideshow'),
     others.length ? h('div', { class: 'pick' }, others.map(p => h('button', { type: 'button', class: 'pick-i', title: p.title, 'aria-label': 'Add ' + p.title, onclick: () => save([...ids, p.id]) }, thumb(p), h('span', {}, '+ ' + p.title))))
       : h('p', { class: 'muted' }, S.photos.length ? 'Every photo is already in the slideshow.' : 'Upload photos first, in the Photos tab.'));
