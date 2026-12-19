@@ -1,9 +1,10 @@
-// CLI: npm run create-admin. Prompts for the admin email and password (input hidden).
-// Running it again replaces the credentials and signs out every session.
+// CLI: npm run create-admin. Prompts for an email and password (input hidden). A new email adds
+// another account that can sign in to the admin; an existing one gets the new password and is
+// signed out on every device. Lists the accounts first.
 import readline from 'node:readline';
 import { loadConfig, loadEnvFile } from './config.js';
 import { openDb, migrate } from './db.js';
-import { setAdmin, MIN_PASSWORD } from './auth.js';
+import { saveUser, MIN_PASSWORD } from './auth.js';
 
 // Reads answers line by line, so typed and piped input both work. Hidden prompts do not echo.
 function prompter(rl) {
@@ -29,14 +30,14 @@ migrate(db);
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: !!process.stdin.isTTY });
 const ask = prompter(rl);
 try {
-  const existing = db.prepare('SELECT email FROM admin WHERE id = 1').get();
-  if (existing) console.log(`An admin already exists (${existing.email}). Continuing replaces it.`);
+  const existing = db.prepare('SELECT email FROM users ORDER BY id').pluck().all();
+  if (existing.length) console.log(`Accounts that can sign in: ${existing.join(', ')}.\nEnter one of these to change its password, or a new email to add an account.`);
   const email = await ask('Admin email: ');
   const pw = await ask(`Password (at least ${MIN_PASSWORD} characters): `, true);
   const pw2 = await ask('Repeat password: ', true);
   if (pw !== pw2) throw new Error('The passwords do not match.');
-  const saved = await setAdmin(db, email, pw);
-  console.log(`Admin saved for ${saved}.`);
+  const saved = await saveUser(db, email, pw);
+  console.log(`Saved: ${saved} can sign in to the admin.`);
 } catch (e) {
   console.error(e.issues ? 'That is not a valid email address.' : e.message);
   process.exitCode = 1;

@@ -53,3 +53,34 @@ export function exposure(x = {}) {
   const iso = x.iso ? 'ISO ' + String(x.iso).replace(/^ISO\s*/i, '') : '';
   return [ap, sh, iso].filter(Boolean).join(' · ');
 }
+
+// ---- icons and the loading shutter (built as SVG elements, never from HTML strings) ----
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs, ...kids) {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  e.append(...kids);
+  return e;
+}
+const ICONS = {
+  instagram: () => [svgEl('rect', { x: 3, y: 3, width: 18, height: 18, rx: 5 }), svgEl('circle', { cx: 12, cy: 12, r: 4.2 }),
+    svgEl('circle', { cx: 17.3, cy: 6.7, r: 1.1, fill: 'currentColor', stroke: 'none' })],
+  facebook: () => [svgEl('path', { d: 'M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4v2.2H8v3h2.4V21z', fill: 'currentColor', stroke: 'none' })],
+  email: () => [svgEl('rect', { x: 3, y: 5, width: 18, height: 14, rx: 2 }), svgEl('path', { d: 'm3.5 6.5 8.5 6.5 8.5-6.5' })],
+  phone: () => [svgEl('path', { d: 'M6.6 3.5h3l1.5 4-2 1.3a11 11 0 0 0 6.1 6.1l1.3-2 4 1.5v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z' })]
+};
+// A small line icon; decorative, so the link or button around it must carry the name.
+export function icon(name, size = 20) {
+  return svgEl('svg', { class: 'icon', viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor',
+    'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' }, ...ICONS[name]());
+}
+
+// The loading indicator: a camera's aperture blades turning. Announced as "Loading" to screen readers.
+export function shutter(label = 'Loading') {
+  const blades = [[14.31, 8, 20.05, 17.94], [9.69, 8, 21.17, 8], [7.38, 12, 13.12, 2.06], [9.69, 16, 3.95, 6.06], [14.31, 16, 2.83, 16], [16.62, 12, 10.88, 21.94]]
+    .map(([x1, y1, x2, y2]) => svgEl('line', { x1, y1, x2, y2 }));
+  return h('div', { class: 'shutter', role: 'status' },
+    svgEl('svg', { viewBox: '0 0 24 24', width: 44, height: 44, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.2, 'stroke-linecap': 'round', 'aria-hidden': 'true', focusable: 'false' },
+      svgEl('circle', { cx: 12, cy: 12, r: 10 }), ...blades),
+    h('span', { class: 'shutter-label' }, label));
+}

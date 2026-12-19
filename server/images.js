@@ -1,5 +1,6 @@
-// Upload pipeline: magic-byte check, original kept privately, derivatives without crop,
-// upscale or private metadata. File naming comes from media.js.
+// Upload pipeline: magic-byte check, original kept privately, web-sized derivatives without crop,
+// upscale or private metadata, each with a small copyright watermark at the bottom left.
+// File naming and the size limits come from media.js.
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -58,8 +59,45 @@ export async function readExif(buf) {
   return { exif, year: d && d > 1900 && d < 2200 ? d : null };
 }
 
+// The watermark: the text in white at about 70% opacity over a soft dark shadow, so it reads on
+// light and dark photos. Sized from the copy's longest side. Drawn with the system's sans-serif
+// font (the server needs fontconfig and one font installed; see HANDOFF.md).
+const escMarkup = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+async function watermarkLayers(text, w, h) {
+  const px = Math.round(Math.min(34, Math.max(11, Math.max(w, h) * 0.016)));
+  const draw = (colour, alpha) => sharp({ text: {
+    text: `<span foreground="${colour}" fgalpha="${alpha}">${escMarkup(text)}</span>`,
+    font: `sans-serif Medium ${px}`, dpi: 72, rgba: true } }).png().toBuffer({ resolveWithObject: true });
+  const [fg, sh] = await Promise.all([draw('#ffffff', '72%'), draw('#000000', '55%')]);
+  if (fg.info.width + 2 * px > w || fg.info.height + 2 * px > h) return []; // too small a copy to mark legibly
+  const left = Math.round(px * 0.9), top = h - fg.info.height - Math.round(px * 0.8);
+  const shadow = await sharp(sh.data).blur(Math.max(1, px / 12)).png().toBuffer();
+  const d = Math.max(1, Math.round(px / 14));
+  return [{ input: shadow, left: left + d, top: top + d }, { input: fg.data, left, top }];
+}
+
+// Writes every derivative of one original: WebP at each width plus the JPEG, all web-sized
+// and watermarked when `watermark` is set. Returns the paths written.
+export async function writeDerivatives(buf, stem, { mediaDir, width, height, watermark }) {
+  const written = [];
+  const make = async (w, out, fmt) => {
+    let img = sharp(buf, { failOn: 'error' }).rotate().resize({ width: w, withoutEnlargement: true }); // orientation applied; output carries no EXIF/GPS
+    if (watermark) {
+      const { data, info } = await img.raw().toBuffer({ resolveWithObject: true });
+      img = sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } }).composite(await watermarkLayers(watermark, info.width, info.height));
+    }
+    await fmt(img).toFile(out); written.push(out);
+  };
+  try {
+    for (const w of derivativeWidths(width, height)) await make(w, path.join(mediaDir, `${stem}-${w}.webp`), i => i.webp({ quality: 82 }));
+    const jw = jpegWidth(width, height);
+    await make(jw, path.join(mediaDir, `${stem}-${jw}.jpg`), i => i.flatten({ background: '#ffffff' }).jpeg({ quality: 84, mozjpeg: true }));
+    return written;
+  } catch (e) { await Promise.all(written.map(f => unlink(f).catch(() => {}))); throw e; }
+}
+
 // Processes one upload. Returns the row fields; on failure removes anything it wrote.
-export async function processImage(buf, { uploadsDir, mediaDir }) {
+export async function processImage(buf, { uploadsDir, mediaDir }, { watermark = null } = {}) {
   const type = detectImageType(buf);
   if (!type) throw httpError(415, 'Only JPEG, PNG, WebP, AVIF and HEIC photos can be uploaded.');
   await mkdir(uploadsDir, { recursive: true });
@@ -77,13 +115,7 @@ export async function processImage(buf, { uploadsDir, mediaDir }) {
     const orig = path.join(uploadsDir, file);
     await writeFile(orig, buf, { mode: 0o640, flag: 'wx' }); written.push(orig);
 
-    const base = () => sharp(buf, { failOn: 'error' }).rotate(); // apply orientation; output carries no EXIF/GPS
-    for (const w of derivativeWidths(width)) {
-      const out = path.join(mediaDir, `${stem}-${w}.webp`);
-      await base().resize({ width: w, withoutEnlargement: true }).webp({ quality: 82 }).toFile(out); written.push(out);
-    }
-    const jw = jpegWidth(width), jout = path.join(mediaDir, `${stem}-${jw}.jpg`);
-    await base().resize({ width: jw, withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 84, mozjpeg: true }).toFile(jout); written.push(jout);
+    written.push(...await writeDerivatives(buf, stem, { mediaDir, width, height, watermark }));
 
     const { exif, year } = await readExif(buf);
     return { file, width, height, aspectRatio: +(width / height).toFixed(4), exif, year, mime: type.mime };

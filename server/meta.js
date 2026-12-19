@@ -7,8 +7,8 @@ import path from 'node:path';
 import { photoQueries } from './photos.js';
 import { contentQueries } from './content.js';
 import { SLUG_RE } from './slug.js';
+import { DEFAULT_SITE_NAME as DEFAULT_NAME } from './brand.js';
 
-const DEFAULT_NAME = 'Apsungahid Stories';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clip = (s, n = 200) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; };
 

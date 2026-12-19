@@ -58,7 +58,7 @@ export function photo(row, categoryNames = [], { admin = false } = {}) {
     exif: json(row.exif_json, {}),
     tags: arr(row.tags_json),
     sortOrder: row.sort_order,
-    media: mediaUrls(row.file, row.width)
+    media: mediaUrls(row.file, row.width, row.height, row.media_rev || 0)
   };
   if (admin) Object.assign(out, { notes: row.notes, file: row.file, createdAt: row.created_at });
   return out;

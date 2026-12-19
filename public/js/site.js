@@ -2,7 +2,7 @@
 // Pages: /  (home slideshow), /gallery (albums), /gallery/<album> (one album), /stories, /stories/<story>,
 // /awards, /about, /contact. Stories, Awards, About and Contact appear in the menu once they have content.
 // Anything else: not found.
-import { h, $, api } from './util.js';
+import { h, $, api, icon, shutter } from './util.js';
 import { renderHome } from './home.js';
 import { renderGallery, renderAlbum } from './gallery.js';
 import { renderAbout, renderContact } from './pages.js';
@@ -20,8 +20,8 @@ const ROUTES = [
   [/^\/contact\/?$/, renderContact, 'contact']
 ];
 const NAV = [['/', 'Home', 'home'], ['/gallery', 'Gallery', 'gallery'], ['/stories', 'Stories', 'stories'], ['/awards', 'Awards', 'awards'], ['/about', 'About', 'about'], ['/contact', 'Contact', 'contact']];
-const DEFAULT_SITE = { name: 'Apsungahid Stories', tagline: '', email: null, phone: null, location: null, social: {} };
-const ctx = { site: DEFAULT_SITE, menu: { pages: [], stories: false, awards: false }, setTitle, leave: [] };
+const DEFAULT_SITE = { name: 'A. Sungahid Photography', tagline: '', email: null, phone: null, location: null, social: {} };
+const ctx = { site: DEFAULT_SITE, menu: { pages: [], stories: false, awards: false, admin: false }, setTitle, leave: [] };
 let navId = 0;
 
 function setTitle(page) { document.title = page ? `${page} · ${ctx.site.name}` : ctx.site.name; }
@@ -30,13 +30,21 @@ function paintChrome() {
   const s = ctx.site;
   $('#brand').textContent = s.name;
 const m = ctx.menu, show = k => k === 'home' || k === 'gallery' || (k === 'stories' && m.stories) || (k === 'awards' && m.awards) || m.pages.includes(k);
-  $('#nav').replaceChildren(...NAV.filter(([, , k]) => show(k)).map(([href, label, k]) => h('a', { href, 'data-sec': k }, label)));
-  const links = [['Instagram', s.social.instagram], ['Facebook', s.social.facebook]].filter(([, u]) => u);
+  $('#nav').replaceChildren(...NAV.filter(([, , k]) => show(k)).map(([href, label, k]) => h('a', { href, 'data-sec': k }, label)),
+    m.admin ? h('a', { href: '/admin', class: 'nav-admin', title: 'Shown while the site is in development' }, 'Admin') : null);
   $('#foot').replaceChildren(
     h('p', {}, `© ${new Date().getFullYear()} ${s.name}. All photographs are copyrighted.`),
-    h('div', { class: 'foot-links' }, links.map(([l, u]) => h('a', { href: u, rel: 'noopener', target: '_blank' }, l)),
-      s.email ? h('a', { href: 'mailto:' + s.email }, s.email) : null,
+    h('div', { class: 'foot-links' }, socialLinks(s),
       h('a', { class: 'foot-admin', href: '/admin' }, 'Admin')));
+}
+
+// Instagram, Facebook and email as icon links (each named for screen readers).
+function socialLinks(s, cls = 'social') {
+  const links = [['instagram', 'Instagram', s.social.instagram], ['facebook', 'Facebook', s.social.facebook], ['email', 'Email ' + (s.email || ''), s.email && 'mailto:' + s.email]]
+    .filter(([, , u]) => u);
+  if (!links.length) return null;
+  return h('div', { class: cls }, links.map(([ic, label, u]) =>
+    h('a', { href: u, 'aria-label': label.trim(), title: label.trim(), ...(u.startsWith('http') ? { rel: 'noopener', target: '_blank' } : {}) }, icon(ic))));
 }
 
 function notFound(root) {
@@ -61,13 +69,15 @@ async function route() {
   if (!hit) return notFound(root);
   const [m, view] = hit; section = hit[2];
   root.setAttribute('aria-busy', 'true');
+  // Show the shutter only if the page takes a moment, so quick pages do not flicker.
+  const slow = setTimeout(() => { if (id === navId) root.replaceChildren(shutter()); }, 250);
   try {
     await view(root, { ...ctx, alive: () => id === navId, onLeave: f => ctx.leave.push(f) }, ...m.slice(1));
   } catch (e) {
     if (id !== navId) return;
     if (e.status === 404) notFound(root);
     else root.replaceChildren(h('section', { class: 'empty-page' }, h('h1', {}, 'Something went wrong'), h('p', {}, e.message || 'Please try again.')));
-  } finally { if (id === navId) root.removeAttribute('aria-busy'); }
+  } finally { clearTimeout(slow); if (id === navId) root.removeAttribute('aria-busy'); }
   return section;
 }
 
@@ -84,6 +94,11 @@ document.addEventListener('click', e => {
   route().then(() => $('#main').focus({ preventScroll: true }));
 });
 window.addEventListener('popstate', route);
+
+// The photographs are copyrighted: no "Save image" menu or dragging on photos.
+// (Not a lock: the served copies are web-sized and watermarked for that.)
+document.addEventListener('contextmenu', e => { if (e.target.closest('img')) e.preventDefault(); });
+document.addEventListener('dragstart', e => { if (e.target.closest('img')) e.preventDefault(); });
 
 // Phone menu: the button shows and hides the links.
 function setMenu(open) {

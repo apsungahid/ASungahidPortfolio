@@ -1,4 +1,5 @@
-// Single-admin auth: argon2id password, SQLite-backed session, CSRF token per session.
+// Sign-in: accounts in the users table (one today; more can be added with npm run create-admin),
+// argon2id passwords, SQLite-backed sessions, a CSRF token per session.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import session from 'express-session';
@@ -21,16 +22,16 @@ const SESSION_DAYS = 7;
 
 export function hashPassword(password) { return argon2.hash(password, HASH_OPTIONS); }
 
-// Creates or replaces the single admin row.
-export async function setAdmin(db, email, password) {
+// Adds an account, or sets a new password for an existing one (matched by email).
+// Changing a password signs that account out on every device.
+export async function saveUser(db, email, password) {
   const e = z.email().parse(String(email).trim().toLowerCase());
   if (String(password).length < MIN_PASSWORD) throw new Error(`Password must be at least ${MIN_PASSWORD} characters.`);
   const hash = await hashPassword(password);
-  db.prepare(`INSERT INTO admin (id, email, password_hash) VALUES (1, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET email = excluded.email, password_hash = excluded.password_hash`).run(e, hash);
-  // Sign out every existing session when the credentials change.
+  const id = db.prepare(`INSERT INTO users (email, password_hash) VALUES (?, ?)
+    ON CONFLICT(email) DO UPDATE SET password_hash = excluded.password_hash RETURNING id`).pluck().get(e, hash);
   const hasSessions = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").get();
-  if (hasSessions) db.prepare('DELETE FROM sessions').run();
+  if (hasSessions) db.prepare("DELETE FROM sessions WHERE json_extract(sess, '$.userId') = ?").run(id);
   return e;
 }
 
@@ -54,9 +55,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const newToken = () => randomBytes(32).toString('base64url');
 const safeEqual = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };
 
-export function requireAdmin(req, res, next) {
-  if (req.session && req.session.adminId === 1) return next();
-  next(httpError(401, 'Sign in to the Studio first.'));
+// Lets a request through only for a signed-in account that still exists.
+export function requireAdmin(db) {
+  const exists = db.prepare('SELECT 1 FROM users WHERE id = ?').pluck();
+  return (req, res, next) => {
+    if (req.session && req.session.userId && exists.get(req.session.userId)) return next();
+    next(httpError(401, 'Sign in to the admin first.'));
+  };
 }
 
 // Every state-changing admin request must echo the session's token in X-CSRF-Token.
@@ -71,7 +76,10 @@ const loginBody = z.object({ email: z.string().trim().max(200), password: z.stri
 
 export function authRoutes(db) {
   const r = Router();
-  const getAdmin = db.prepare('SELECT id, email, password_hash FROM admin WHERE id = 1');
+  const byEmail = db.prepare('SELECT id, email, password_hash FROM users WHERE email = ?');
+  const byId = db.prepare('SELECT id, email FROM users WHERE id = ?');
+  const stamp = db.prepare("UPDATE users SET last_login_at = datetime('now') WHERE id = ?");
+  const signedIn = requireAdmin(db);
   let dummy; // verify against something even when no admin exists, so timing does not reveal it
   const dummyHash = async () => (dummy ??= await hashPassword(newToken()));
 
@@ -85,29 +93,30 @@ export function authRoutes(db) {
     try {
       const started = Date.now();
       const { email, password } = parse(loginBody, req.body ?? {});
-      const admin = getAdmin.get();
+      const admin = byEmail.get(email.toLowerCase());
       const ok = await argon2.verify(admin ? admin.password_hash : await dummyHash(), password).catch(() => false);
-      if (!admin || !ok || admin.email !== email.toLowerCase()) {
+      if (!admin || !ok) {
         await sleep(Math.max(0, FAIL_DELAY_MS - (Date.now() - started)));
         throw httpError(401, 'Email or password is incorrect.');
       }
       await new Promise((resolve, reject) => req.session.regenerate(e => (e ? reject(e) : resolve())));
-      req.session.adminId = 1;
+      req.session.userId = admin.id;
       req.session.csrf = newToken();
       await new Promise((resolve, reject) => req.session.save(e => (e ? reject(e) : resolve())));
+      stamp.run(admin.id);
       res.json({ authenticated: true, email: admin.email, csrfToken: req.session.csrf });
     } catch (e) { next(e); }
   });
 
   r.get('/me', (req, res) => {
     res.set('Cache-Control', 'no-store');
-    const admin = req.session && req.session.adminId === 1 ? getAdmin.get() : null;
+    const admin = req.session && req.session.userId ? byId.get(req.session.userId) : null;
     if (!admin) return res.json({ authenticated: false });
     if (!req.session.csrf) req.session.csrf = newToken();
     res.json({ authenticated: true, email: admin.email, csrfToken: req.session.csrf });
   });
 
-  r.post('/logout', requireAdmin, csrf, (req, res, next) => {
+  r.post('/logout', signedIn, csrf, (req, res, next) => {
     req.session.destroy(e => {
       if (e) return next(e);
       res.clearCookie('pf.sid', { path: '/' });

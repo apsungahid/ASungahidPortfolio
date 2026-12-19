@@ -1,0 +1,10 @@
+/* The loading shutter (util.js shutter()): aperture blades that turn while a page or photo loads. */
+.shutter { display: grid; justify-items: center; gap: 12px; padding: 18vh 0; color: #b9ae9f; }
+.shutter svg { animation: shutter-turn 1.4s cubic-bezier(.55, .1, .45, .9) infinite; }
+.shutter-label { font: .68rem 'DM Mono', ui-monospace, monospace; letter-spacing: .22em; text-transform: uppercase; }
+@keyframes shutter-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .shutter svg { animation: shutter-pulse 1.6s ease-in-out infinite alternate; }
+  @keyframes shutter-pulse { from { opacity: .45; } to { opacity: 1; } }
+}
+.icon { display: block; flex: none; }

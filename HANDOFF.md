@@ -1,4 +1,4 @@
-# Handoff: Apsungahid Stories portfolio (updated 18 Dec 2026)
+# Handoff: A. Sungahid Photography portfolio (updated 19 Dec 2026)
 
 A photography portfolio: a home slideshow, a gallery of albums, stories, awards, About and Contact,
 all edited from a private admin page. For every design decision read `CLAUDE.md` (section 0 first:
@@ -23,13 +23,14 @@ npm install --ignore-scripts  # Windows without Visual Studio build tools: the p
 copy .env.example .env        # then set SESSION_SECRET (the file says how to generate one)
 npm run create-admin          # your email + a password of 12+ characters
 npm start                     # http://localhost:3000 ; admin at http://localhost:3000/admin
-npm test                      # expect 67 passing
+npm test                      # expect 70 passing
 ```
 
 - `npm start` rather than `npm run dev`: watch mode restarts the server whenever a file changes.
 - Only one copy can use port 3000. If a second copy starts, it says the port is in use and stops.
 - `.env` and `data/` (database and photos) are git-ignored and never go to GitHub.
-- Forgotten password: run `npm run create-admin` again (it replaces the account and signs out every device).
+- Admin accounts: `npm run create-admin` lists the accounts that can sign in. Enter an existing email to set a new password (that account is signed out everywhere), or a new email to add another person who can manage the site. To remove an account: `DELETE FROM users WHERE email = '…'` in the database (there is no admin screen for accounts yet). The owner's account is andre.sungahid@gmail.com.
+- While not in production (`NODE_ENV` is not `production`), the header shows an amber "Admin" link; online it is hidden and only the quiet footer link remains.
 
 ## The site
 
@@ -50,7 +51,9 @@ small "Admin" link.
 
 ## Photos
 
-- Upload in the admin (JPEG, PNG, WebP, AVIF; 25 MB per file). Originals stay private in `data/uploads/`; resized copies are made without cropping and without GPS or other camera metadata.
+- Upload in the admin (JPEG, PNG, WebP, AVIF; 25 MB per file). Originals stay private in `data/uploads/` and are never served. Visitors only get web-sized copies (longest side at most 2048px; the JPEG used for link previews at most 1600px), made without cropping and without GPS or other camera metadata.
+- **Watermark:** every served copy carries "© <site name>" small at the bottom left, so screenshots keep it. It is drawn into the copies when they are made, so after renaming the site run `npm run rebuild-media` (makes every copy again from the originals, under new file names so browsers don't keep old ones). Right-click "Save image" and dragging are switched off on photos (a deterrent only).
+- **On the server (Phase 7):** the watermark uses the system's sans-serif font, so the Droplet needs `apt install fontconfig fonts-dejavu-core`; then run `npm run rebuild-media` once and check a photo.
 - Camera details (camera, lens, aperture, shutter, ISO) are read from the photo; the album page and viewer show the exposure.
 - "Always show the whole photo" stops a photo from ever being cropped or zoomed.
 - **iPhone HEIC photos can't be processed** (the image library's standard build can't decode them). Set the iPhone to Settings › Camera › Formats › Most Compatible, or export as JPEG.
@@ -71,11 +74,12 @@ DATA_DIR=data/sample PORT=3011 npm start                      # bash
 
 - `npm run seed`: generated placeholder pictures in 5 albums (demo only). `-- --reset` deletes the site, albums, categories and photos, including real uploads. Never run it on the real database.
 - `npm run migrate`: apply database changes (also done on every start).
+- `npm run rebuild-media`: remake every photo's served copies (size limits, watermark).
 - Admin › backup download: the whole database as JSON (never includes the password).
 
 ## To do
 
-1. **Real content:** sign in at `/admin` and add the real photos, albums, slideshow, About, Contact (the contact details are still demo ones) and site name.
+1. **Real content:** sign in at `/admin` and add the real photos, albums, slideshow, About, Contact (the contact details are still demo ones) and site name (now "A. Sungahid Photography").
 2. **Go online (Phase 7):** a domain name, a DigitalOcean Droplet with Caddy (HTTPS) and systemd, its own `SESSION_SECRET`, nightly backups and a restore test. See `CLAUDE.md` section 11.
 
 ### Questions for the owner

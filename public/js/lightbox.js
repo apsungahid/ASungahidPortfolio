@@ -1,5 +1,5 @@
 // Full-screen photo viewer: previous / next, arrow keys, swipe, Escape to close. Photos are never cropped here.
-import { h, photoImg, exposure } from './util.js';
+import { h, photoImg, exposure, shutter } from './util.js';
 
 let box = null, list = [], idx = 0, opener = null, touchX = null;
 
@@ -28,7 +28,10 @@ function build() {
 
 function paint() {
   const p = list[idx];
-  box.querySelector('.lb-stage').replaceChildren(photoImg(p, { sizes: '100vw', eager: true, cls: 'lb-img' }));
+  const img = photoImg(p, { sizes: '100vw', eager: true, cls: 'lb-img' }), wait = shutter();
+  box.querySelector('.lb-stage').replaceChildren(wait, img);
+  const done = () => wait.remove();
+  if (img.tagName !== 'IMG' || img.complete) done(); else { img.addEventListener('load', done); img.addEventListener('error', done); }
   box.querySelector('.lb-cap').replaceChildren(...[h('b', {}, p.title), p.caption ? h('span', {}, p.caption) : null,
     h('span', { class: 'lb-meta' }, [exposure(p.exif), p.location, p.year, list.length > 1 ? `${idx + 1} / ${list.length}` : ''].filter(Boolean).join(' · '))].filter(Boolean));
   box.querySelector('.lb-prev').hidden = box.querySelector('.lb-next').hidden = list.length < 2;

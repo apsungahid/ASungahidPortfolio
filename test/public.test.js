@@ -10,7 +10,7 @@ test('GET /api/site is null before setup, then public settings only', async () =
   const empty = makeApp();
   assert.equal((await request(empty.app).get('/api/site').expect(200)).body, null);
   const { app, db } = makeApp({}, { seed: true });
-  db.prepare("INSERT INTO admin (id, email, password_hash) VALUES (1, 'owner@example.test', 'secret-hash')").run();
+  db.prepare("INSERT INTO users (email, password_hash) VALUES ('owner@example.test', 'secret-hash')").run();
   const res = await request(app).get('/api/site').expect(200);
   assert.deepEqual(res.body, { name: 'Test Studio', tagline: 'A tagline', email: 'hello@example.test', phone: null, location: 'Cebu',
     social: { instagram: 'https://www.instagram.com/x', facebook: null, facebookShare: null } }); // non-https links are dropped

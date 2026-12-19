@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import { makeApp } from './helpers.js';
-import { setAdmin } from '../server/auth.js';
+import { saveUser } from '../server/auth.js';
 
 async function signedIn() {
   const dir = mkdtempSync(path.join(tmpdir(), 'pf-content-'));
   const ctx = makeApp({ DATA_DIR: dir }, { seed: true });
-  await setAdmin(ctx.db, 'owner@example.test', 'correct horse battery');
+  await saveUser(ctx.db, 'owner@example.test', 'correct horse battery');
   const agent = request.agent(ctx.app);
   const token = (await agent.post('/api/admin/login').send({ email: 'owner@example.test', password: 'correct horse battery' }).expect(200)).body.csrfToken;
   const T = r => r.set('X-CSRF-Token', token);
@@ -86,9 +86,11 @@ test('awards: CRUD, newest year first, https links only, photo optional', async 
   } finally { s.cleanup(); }
 });
 
-test('menu reports saved pages', async () => {
+test('menu reports saved pages, and the Admin link only outside production', async () => {
   const { app, db } = makeApp({}, { seed: true });
-  assert.deepEqual((await request(app).get('/api/menu').expect(200)).body, { pages: [], stories: false, awards: false });
+  assert.deepEqual((await request(app).get('/api/menu').expect(200)).body, { pages: [], stories: false, awards: false, admin: true });
+  const prod = makeApp({ NODE_ENV: 'production', SESSION_SECRET: 'p'.repeat(48), PUBLIC_URL: 'https://example.test' });
+  assert.equal((await request(prod.app).get('/api/menu').expect(200)).body.admin, false);
   db.prepare("INSERT INTO pages (slug, title) VALUES ('contact', 'Contact')").run();
   assert.deepEqual((await request(app).get('/api/menu')).body.pages, ['contact']);
 });

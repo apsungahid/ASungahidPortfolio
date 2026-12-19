@@ -7,8 +7,9 @@ import request from 'supertest';
 import sharp from 'sharp';
 import exifr from 'exifr';
 import { makeApp } from './helpers.js';
-import { setAdmin } from '../server/auth.js';
+import { saveUser } from '../server/auth.js';
 import { listMigrations } from '../server/db.js';
+import { rebuildMedia } from '../server/rebuild-media.js';
 
 const EMAIL = 'owner@example.test', PASSWORD = 'correct horse battery';
 const GPS = { IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '14/1 35/1 0/1', GPSLongitudeRef: 'E', GPSLongitude: '120/1 58/1 0/1' } };
@@ -23,7 +24,7 @@ const png = (w, h) => sharp({ create: { width: w, height: h, channels: 4, backgr
 async function setup({ seed = true } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'pf-admin-'));
   const ctx = makeApp({ DATA_DIR: dir }, { seed });
-  await setAdmin(ctx.db, EMAIL, PASSWORD);
+  await saveUser(ctx.db, EMAIL, PASSWORD);
   const agent = request.agent(ctx.app);
   const res = await agent.post('/api/admin/login').send({ email: EMAIL, password: PASSWORD }).expect(200);
   return { ...ctx, dir, agent, token: res.body.csrfToken, cleanup: () => { sharp.cache(false); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } }; // Windows: sharp may still hold a file briefly
@@ -33,7 +34,7 @@ const catId = (db, name) => db.prepare('SELECT id FROM categories WHERE name = ?
 describe('auth', () => {
   test('admin routes need a session', async () => {
     const { app, db } = makeApp();
-    await setAdmin(db, EMAIL, PASSWORD);
+    await saveUser(db, EMAIL, PASSWORD);
     const res = await request(app).get('/api/admin/photos').expect(401);
     assert.match(res.body.error, /Sign in/);
     assert.deepEqual((await request(app).get('/api/admin/me').expect(200)).body, { authenticated: false });
@@ -41,7 +42,7 @@ describe('auth', () => {
 
   test('login sets a hardened cookie, /me returns the CSRF token, logout ends the session', async () => {
     const { app, db } = makeApp();
-    await setAdmin(db, EMAIL, PASSWORD);
+    await saveUser(db, EMAIL, PASSWORD);
     const agent = request.agent(app);
     const res = await agent.post('/api/admin/login').send({ email: 'Owner@Example.test ', password: PASSWORD }).expect(200);
     const cookie = res.headers['set-cookie'].join(';');
@@ -57,7 +58,7 @@ describe('auth', () => {
 
   test('cookie is Secure in production behind the proxy', async () => {
     const { app, db } = makeApp({ NODE_ENV: 'production', SESSION_SECRET: 'x'.repeat(40) });
-    await setAdmin(db, EMAIL, PASSWORD);
+    await saveUser(db, EMAIL, PASSWORD);
     const res = await request(app).post('/api/admin/login').set('X-Forwarded-Proto', 'https').send({ email: EMAIL, password: PASSWORD }).expect(200);
     assert.match(res.headers['set-cookie'].join(';'), /Secure/);
   });
@@ -65,7 +66,7 @@ describe('auth', () => {
   test('wrong password, unknown admin and bad bodies are refused with the same message', async () => {
     const { app, db } = makeApp();
     const none = await request(app).post('/api/admin/login').send({ email: EMAIL, password: PASSWORD }).expect(401);
-    await setAdmin(db, EMAIL, PASSWORD);
+    await saveUser(db, EMAIL, PASSWORD);
     const t0 = Date.now();
     const wrong = await request(app).post('/api/admin/login').send({ email: EMAIL, password: 'nope' }).expect(401);
     assert.ok(Date.now() - t0 >= 380, 'failure is delayed');
@@ -76,7 +77,7 @@ describe('auth', () => {
 
   test('login is rate limited after 5 failures', async () => {
     const { app, db } = makeApp();
-    await setAdmin(db, EMAIL, PASSWORD);
+    await saveUser(db, EMAIL, PASSWORD);
     for (let i = 0; i < 5; i++) await request(app).post('/api/admin/login').send({ email: EMAIL, password: 'bad' + i }).expect(401);
     const res = await request(app).post('/api/admin/login').send({ email: EMAIL, password: PASSWORD }).expect(429);
     assert.match(res.body.error, /Too many/);
@@ -91,12 +92,29 @@ describe('auth', () => {
     } finally { s.cleanup(); }
   });
 
-  test('setAdmin rejects weak passwords and bad emails, and changing credentials signs everyone out', async () => {
+  test('a second account can sign in; a deleted account is signed out', async () => {
     const s = await setup();
     try {
-      await assert.rejects(setAdmin(s.db, EMAIL, 'short'), /at least 12/);
-      await assert.rejects(setAdmin(s.db, 'not-an-email', PASSWORD));
-      await setAdmin(s.db, EMAIL, 'another long password');
+      await saveUser(s.db, 'Helper@Example.test', 'another long password');
+      assert.equal(s.db.prepare('SELECT COUNT(*) FROM users').pluck().get(), 2);
+      const b = request.agent(s.app);
+      const res = await b.post('/api/admin/login').send({ email: 'helper@example.test', password: 'another long password' }).expect(200);
+      assert.equal(res.body.email, 'helper@example.test');
+      await b.get('/api/admin/photos').expect(200);
+      await s.agent.get('/api/admin/photos').expect(200); // the first account stays signed in
+      await b.post('/api/admin/login').send({ email: EMAIL, password: 'another long password' }).expect(401);
+      s.db.prepare("DELETE FROM users WHERE email = 'helper@example.test'").run();
+      await b.get('/api/admin/photos').expect(401);
+      assert.ok(s.db.prepare('SELECT last_login_at FROM users WHERE email = ?').pluck().get(EMAIL));
+    } finally { s.cleanup(); }
+  });
+
+  test('saveUser rejects weak passwords and bad emails, and changing a password signs that account out', async () => {
+    const s = await setup();
+    try {
+      await assert.rejects(saveUser(s.db, EMAIL, 'short'), /at least 12/);
+      await assert.rejects(saveUser(s.db, 'not-an-email', PASSWORD));
+      await saveUser(s.db, EMAIL, 'another long password');
       await s.agent.get('/api/admin/photos').expect(401);
     } finally { s.cleanup(); }
   });
@@ -146,7 +164,19 @@ describe('uploads (phase 3 acceptance)', () => {
       }
     }
     assert.deepEqual(created[2].media.widths.map(x => x.w), [480, 800]);
-    assert.deepEqual(created[0].media.widths.map(x => x.w), [480, 960, 1600, 2400]);
+    assert.deepEqual(created[0].media.widths.map(x => x.w), [480, 960, 1600, 2048]);
+    assert.deepEqual(created[1].media.widths.map(x => x.w), [480, 960, 1200]);
+  });
+
+  test('served copies are web-sized and carry the watermark at the bottom left', async () => {
+    const file = path.join(s.dir, 'media', path.basename(created[0].media.large));
+    const m = await sharp(file).metadata();
+    assert.ok(Math.max(m.width, m.height) <= 2048);
+    // The test photo is one flat brown: white watermark pixels appear only in the bottom-left corner.
+    const corner = async (left, top) => Math.max(...await sharp(file).extract({ left, top, width: 500, height: 70 }).raw().toBuffer());
+    assert.ok(await corner(0, m.height - 70) > 200, 'watermark at the bottom left');
+    const elsewhere = await corner(m.width - 500, 0);
+    assert.ok(elsewhere < 140, 'nothing elsewhere: ' + elsewhere);
   });
 
   test('GPS and other EXIF are absent from every served file, but camera data is kept in the row', async () => {
@@ -162,6 +192,21 @@ describe('uploads (phase 3 acceptance)', () => {
     assert.deepEqual(p.exif, { camera: 'SONY ILCE-1', lens: 'FE 200-600mm', focal: 600, aperture: 6.3, shutter: '1/1600', iso: 1250 });
     assert.equal(p.year, 2025);
     assert.doesNotMatch(JSON.stringify(created), /latitude|GPS/i);
+  });
+
+  test('rebuild-media makes the copies again under new names and removes the old ones', async () => {
+    const before = readdirSync(path.join(s.dir, 'media'));
+    const r = await rebuildMedia(s.db, { uploadsDir: path.join(s.dir, 'uploads'), mediaDir: path.join(s.dir, 'media') });
+    assert.equal(r.done, 3);
+    assert.ok(r.failed.every(x => /^a\d\.jpg: /.test(x)), 'only the test fixture rows, which have no original file, fail');
+    assert.equal(r.watermark, '© Test Studio');
+    const p = (await s.agent.get('/api/admin/photos').expect(200)).body.find(x => x.id === created[0].id);
+    assert.match(p.media.large, /-r1-2048\.webp$/);
+    const after = readdirSync(path.join(s.dir, 'media'));
+    assert.equal(after.length, before.length);
+    assert.ok(after.every(f => /-r1-/.test(f)), 'old copies removed');
+    created = (await s.agent.get('/api/admin/photos').expect(200)).body.filter(x => created.some(c => c.id === x.id))
+      .sort((a, b) => created.findIndex(c => c.id === a.id) - created.findIndex(c => c.id === b.id));
   });
 
   test('originals are stored privately and never served', async () => {

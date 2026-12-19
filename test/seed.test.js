@@ -23,10 +23,10 @@ test('seedDemo writes demo rows and real image files, refuses to overwrite, and 
 
     await assert.rejects(seedDemo(db, dirs, { photos: 1 }), /already has content/);
 
-    db.prepare("INSERT INTO admin (id, email, password_hash) VALUES (1, 'a@b.c', 'h')").run();
+    db.prepare("INSERT INTO users (email, password_hash) VALUES ('a@b.c', 'h')").run();
     await seedDemo(db, dirs, { reset: true, photos: 2 });
     assert.equal(count(db, 'photos'), 2);
-    assert.equal(count(db, 'admin'), 1);
+    assert.equal(count(db, 'users'), 1);
     assert.equal(readdirSync(dirs.uploadsDir).length, 2, 'files of replaced photos are removed');
   } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
 });

@@ -1,6 +1,6 @@
 // About and Contact: text and an optional photo, edited in the admin. Contact also lists the
 // email, phone, location and social links from the site details.
-import { h, api, photoImg } from './util.js';
+import { h, api, photoImg, icon } from './util.js';
 
 // Plain text to paragraphs: a blank line starts a new paragraph, a single line break stays a line break.
 export function paragraphs(text) {
@@ -33,11 +33,11 @@ export async function renderContact(root, ctx) {
   ctx.setTitle(p.title);
   const s = ctx.site, soc = s.social || {};
   const rows = [
-    s.email && ['Email', h('a', { href: 'mailto:' + s.email }, s.email)],
-    s.phone && ['Phone', h('a', { href: 'tel:' + s.phone.replace(/[^+0-9]/g, '') }, s.phone)],
+    s.email && ['Email', h('a', { class: 'with-icon', href: 'mailto:' + s.email }, icon('email'), s.email)],
+    s.phone && ['Phone', h('a', { class: 'with-icon', href: 'tel:' + s.phone.replace(/[^+0-9]/g, '') }, icon('phone'), s.phone)],
     s.location && ['Based in', s.location],
-    soc.instagram && ['Instagram', h('a', { href: soc.instagram, target: '_blank', rel: 'noopener' }, handle(soc.instagram))],
-    soc.facebook && ['Facebook', h('a', { href: soc.facebook, target: '_blank', rel: 'noopener' }, 'Facebook page')]
+    soc.instagram && ['Instagram', h('a', { class: 'with-icon', href: soc.instagram, target: '_blank', rel: 'noopener' }, icon('instagram'), handle(soc.instagram))],
+    soc.facebook && ['Facebook', h('a', { class: 'with-icon', href: soc.facebook, target: '_blank', rel: 'noopener' }, icon('facebook'), 'Facebook page')]
   ].filter(Boolean);
   const list = rows.length ? h('dl', { class: 'contact' }, rows.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))) : null;
   root.replaceChildren(layout(p, 'Contact', list));

@@ -41,12 +41,13 @@ export function createApp({ config, db }) {
     res.status(dbOk ? 200 : 503).json({ ok: dbOk, db: dbOk ? 'ok' : 'unavailable' });
   });
 
-  app.use('/api', publicRoutes(db));
+  app.use('/api', publicRoutes(db, config));
   app.use('/api', publicContentRoutes(db));
 
   app.use('/api/admin', sessionMiddleware(config, db), authRoutes(db));
-  app.use('/api/admin', requireAdmin, csrf, adminRoutes(db, config));
-  app.use('/api/admin', requireAdmin, csrf, adminContentRoutes(db));
+  const signedIn = requireAdmin(db);
+  app.use('/api/admin', signedIn, csrf, adminRoutes(db, config));
+  app.use('/api/admin', signedIn, csrf, adminContentRoutes(db));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 

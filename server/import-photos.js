@@ -10,6 +10,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { processImage, removePhotoFiles } from './images.js';
+import { watermarkText } from './brand.js';
 import { uniqueSlug } from './slug.js';
 
 const IMAGE_RE = /\.(jpe?g|png|webp|avif)$/i;
@@ -27,7 +28,7 @@ export async function importPhotos(db, dirs, folder, { manifest = null, album = 
   try {
     for (const [i, p] of plan.entries()) {
       log(`(${i + 1}/${plan.length}) ${p.file}`);
-      made.push(await processImage(await readFile(path.join(folder, p.file)), dirs));
+      made.push(await processImage(await readFile(path.join(folder, p.file)), dirs, { watermark: watermarkText(db) }));
     }
   } catch (e) { await Promise.all(made.map(m => removePhotoFiles(m, dirs))); throw e; }
 

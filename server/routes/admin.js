@@ -9,6 +9,7 @@ import { uniqueSlug } from '../slug.js';
 import * as S from '../serialize.js';
 import { photoQueries } from '../photos.js';
 import { processImage, removePhotoFiles, MAX_FILE_BYTES, MAX_FILES } from '../images.js';
+import { watermarkText } from '../brand.js';
 
 // ---- shared field rules ----------------------------------------------------
 const blankToNull = v => (typeof v === 'string' && v.trim() === '' ? null : v);
@@ -130,7 +131,7 @@ export function adminRoutes(db, config) {
 
       for (const file of files) {
         const buf = await readFile(file.path);
-        done.push({ ...(await processImage(buf, dirs)), original: file.originalname });
+        done.push({ ...(await processImage(buf, dirs, { watermark: watermarkText(db) })), original: file.originalname });
       }
       const created = db.transaction(() => {
         const catIds = [...new Set([...f.categoryIds, ...f.newCategories.map(ensureCategory)])];

@@ -10,7 +10,7 @@ const photosQuery = z.object({
   album: slug.optional()
 }).strict();
 
-export function publicRoutes(db) {
+export function publicRoutes(db, config = {}) {
   const r = Router();
   const photos = photoQueries(db);
   const q = {
@@ -30,7 +30,8 @@ export function publicRoutes(db) {
 
   // What the menu shows: saved pages, and whether there are published stories and any awards.
   const menu = { stories: db.prepare('SELECT EXISTS (SELECT 1 FROM stories WHERE published = 1)').pluck(), awards: db.prepare('SELECT EXISTS (SELECT 1 FROM awards)').pluck() };
-  r.get('/menu', (req, res) => res.json({ pages: q.pages.all().map(p => p.slug), stories: menu.stories.get() === 1, awards: menu.awards.get() === 1 }));
+  // admin: true outside production, so the header shows an Admin link while the site is being built.
+  r.get('/menu', (req, res) => res.json({ pages: q.pages.all().map(p => p.slug), stories: menu.stories.get() === 1, awards: menu.awards.get() === 1, admin: !config.isProd }));
 
   // Saved pages (About, Contact), for the menu. A page shows once it has been saved in the admin.
   r.get('/pages', (req, res) => res.json(q.pages.all().map(p => ({ slug: p.slug, title: p.title }))));

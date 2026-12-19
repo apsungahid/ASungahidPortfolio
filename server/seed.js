@@ -5,13 +5,14 @@ import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 import { uniqueSlug } from './slug.js';
 import { processImage, removePhotoFiles } from './images.js';
+import { watermarkText } from './brand.js';
 
 const CONTENT_TABLES = ['photo_categories', 'photos', 'categories', 'albums'];
 const LONG_EDGE = 1600;
 
 export const DEMO = {
   site: {
-    name: 'Apsungahid Stories', tagline: 'Animals, people and places, in the light they were given.',
+    name: 'A. Sungahid Photography', tagline: 'Animals, people and places, in the light they were given.',
     email: 'studio@example.com', location: 'Philippines, working worldwide',
     instagram: 'https://www.instagram.com/apsungahid', facebook: 'https://www.facebook.com/apsungahidstories', facebookShare: 'https://www.facebook.com/share/1AF8MPJDG9/'
   },
@@ -78,7 +79,7 @@ export async function seedDemo(db, dirs, { reset = false, photos: limit = Infini
 
   const list = DEMO.photos.slice(0, limit), made = [];
   try {
-    for (const [, , ar, hue] of list) made.push(await processImage(await sceneJpeg(ar, hue, made.length + 1), dirs));
+    for (const [, , ar, hue] of list) made.push(await processImage(await sceneJpeg(ar, hue, made.length + 1), dirs, { watermark: watermarkText(db) }));
   } catch (e) { await Promise.all(made.map(m => removePhotoFiles(m, dirs))); throw e; }
 
   return db.transaction(() => {
