@@ -60,15 +60,12 @@ small "Admin" link.
 - RAW files (.CR3, .DNG) can't be uploaded; export them to JPEG first.
 - **Loading a whole folder:** `npm run import-photos -- <folder> [--album "Title"] [--category "Name"] [--match text] [--manifest file.json] [--append]`. A manifest file sets titles, albums and covers, categories and the slideshow (see the top of `server/import-photos.js`).
 
-## Sample copy
+## Development data
 
-`data/sample` holds a separate copy of the site with 49 of the owner's sample photos in 6 albums
-(on this PC only). It uses the same admin login. Run it next to the real site with:
-
-```
-$env:DATA_DIR='data/sample'; $env:PORT='3011'; npm start     # PowerShell
-DATA_DIR=data/sample PORT=3011 npm start                      # bash
-```
+There is one development database, in `data/` (on this PC only): 49 of the owner's sample photos in 6 albums, loaded from
+`C:\Users\andre\Documents\ASungahid Portfolio Docs` with the manifest in `data/sample/manifest.json`. `npm run dev` or
+`npm start` serves it at http://localhost:3000. The earlier development database (1 test photo) is kept in
+`data/old-dev-2026-12-19/` and can be deleted once it is not needed.
 
 ## Other commands
 
