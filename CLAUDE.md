@@ -9,7 +9,7 @@ This file is the project brief. Read it fully before changing anything, and keep
 
 **Pages (public, real addresses, one `index.html`; `public/js/site.js` routes by path):**
 - `/` Home: a full-screen slideshow of the featured photos: a new photo every 10 s with a 1.8 s crossfade, and each photo slowly zooms and drifts while it shows (Ken Burns, four directions in turn; photos marked "always show the whole photo" do not zoom). Dots; hovering or focusing pauses both. With "reduce motion" on, photos still change every 10 s by a plain fade, without the zoom (the owner asked for automatic movement). It shows the site name, the tagline and a "View gallery" button. With nothing featured, it shows the newest photos.
-- `/gallery` Gallery, laid out like the owner's icc.dualcrest.com/gallery: full-height album panels (the header lies over them) in a sideways scroll-snap carousel (3 visible on wide screens, 2 under 960px, about 1 on phones), photos dimmed until hovered, "N photographs" in amber over the album name in the display serif; on hover a light band slides in behind the text. Round arrow buttons at bottom right, no dots.
+- `/gallery` Gallery, laid out like the owner's icc.dualcrest.com/gallery: full-height album panels (the header lies over them) in a sideways scroll-snap carousel (3 visible on wide screens, 2 under 960px, about 1 on phones), photos dimmed until hovered, "N photographs" in amber over the album name in the display font; on hover a light band slides in behind the text. Round arrow buttons at bottom right, no dots.
 - `/gallery/<album-slug>` Album: a 62vh banner (dimmed cover, "N photographs · year", title, description, "All galleries"), a sticky row linking every album (the current one underlined), the photos at their own shape in up to 3 columns (masonry, no cropping), title and exposure (f/ · shutter · ISO) shown on hover, and the full-screen viewer (which also shows the exposure). There is no category filter on the album page any more.
 - `/stories`: published stories, newest first (by date, or creation date), as cards with cover, date, photo count, title and intro. `/stories/<slug>`: a full-width hero (cover, title, date, intro), then the story's blocks in order: text (narrow column) and photos (wide, never cropped, optional caption; click opens the viewer). Drafts are only visible in the admin. The cover is the chosen photo or the story's first photo.
 - `/awards`: Awards & features grouped by year, newest first (undated last). Each entry: type (award, exhibition, publication, feature), title, organisation, note, an optional https link and an optional photo.
@@ -31,7 +31,7 @@ This file is the project brief. Read it fully before changing anything, and keep
 
 **Page heads, previews, search (`server/meta.js`):** the server writes each public page's `<title>`, description, canonical link and Open Graph/Twitter tags (image: the page's photo as the 1600px JPEG, absolute URL from `PUBLIC_URL`) into `index.html`, and answers 404 with `noindex` for unknown addresses and for albums, stories (drafts too) and pages that do not exist. `/sitemap.xml` lists the public pages; `/robots.txt` disallows `/admin` and `/api/`.
 
-**Fonts:** self-hosted in `public/fonts` (Latin and Latin Extended WOFF2, OFL licences alongside), declared in `public/css/fonts.css`; the CSP allows fonts and styles from self only.
+**Fonts:** Montserrat (headings; variable 300-700), Hanken Grotesk (body), DM Mono (labels), self-hosted in `public/fonts` (Latin and Latin Extended WOFF2, OFL licences alongside), declared in `public/css/fonts.css`; the CSP allows fonts and styles from self only.
 
 **Accessibility checks done (Phase 6):** one h1 per page, every image has alt and size, every control has a name, admin fields labelled with autocomplete, text contrast at least 4.5:1 on solid backgrounds (the red button uses #d63a22, 4.7:1 with white), tap targets at least 24px (slideshow dots have a 28px area). Express does not compress; Caddy will in production.
 
@@ -79,7 +79,7 @@ Keep dependencies few. Ask before adding any that is not listed above.
 ## 3. Design rules (must hold)
 
 - Dark, warm-black "darkroom contact sheet" look. Accent is grease-pencil red `#e8452c`; amber for photo-count labels.
-- Type: Instrument Serif (display), Hanken Grotesk (body), DM Mono (labels). Self-host the fonts in production instead of using the Google Fonts CDN.
+- Type: Montserrat (display: headings, album names, the brand in spaced capitals; replaced Instrument Serif on 19 Dec 2026 because the owner found it too tall and narrow), Hanken Grotesk (body), DM Mono (labels). Self-hosted.
 - **Never crop protected frames.** A photo with `lock_crop = 1` is shown with `object-fit: contain` everywhere: panels, grid, lightbox. Preserve every photo's aspect ratio.
 - Top nav is exactly: Work, Galleries, Assistant (opens the side drawer), Gear & Rates, Inquire. A "Studio" link for the admin sits apart from these.
 - Accessible: visible focus, keyboard-operable carousel and lightbox, `prefers-reduced-motion` respected, real alt text on every photo.
