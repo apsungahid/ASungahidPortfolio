@@ -23,7 +23,7 @@ npm install --ignore-scripts  # Windows without Visual Studio build tools: the p
 copy .env.example .env        # then set SESSION_SECRET (the file says how to generate one)
 npm run create-admin          # your email + a password of 12+ characters
 npm start                     # http://localhost:3000 ; admin at http://localhost:3000/admin
-npm test                      # expect 78 passing
+npm test                      # expect 84 passing
 ```
 
 - `npm start` rather than `npm run dev`: watch mode restarts the server whenever a file changes.
@@ -72,6 +72,17 @@ There is one development database, in `data/` (on this PC only): 49 of the owner
 - **Map:** create a free MapTiler account at https://cloud.maptiler.com, copy a key from Account › API keys, and put it in `.env` as `MAPTILER_KEY=…`, then restart. The key stays on the server (visitors get the map through `/api/tiles`). In MapTiler you can also limit the key to your own server. The Map page appears once at least one photo has a location.
 - **Locations:** when you upload, a phone photo's GPS is filled in as its position ("please check"); you can also search or click on a map ("Pick on map"). Visitors only see positions rounded to about 1 km. "Remove from map" takes a photo off the map.
 - **Suggest title & text:** get a free key at https://aistudio.google.com/apikey (sign in with a Google account, "Create API key") and put it in `.env` as `GEMINI_API_KEY=…`, then restart. Each photo then has a "Suggest title & text" button (with an optional hint such as the bird's name). It fills in the fields for you to check; nothing is saved until you save. The free tier has daily limits, and Google may use what is sent (a small copy of the photo and the hint) to improve its products. If Google retires the default model, set `GEMINI_MODEL` to a current one.
+
+## Photo contests (admin › Contests)
+
+A private list of contests you can enter, with deadlines, fees and your own status and notes. To add contests:
+
+1. **Research prompt (.md):** downloads a ready-made prompt (your rules, the contests already on your list, the exact format). Paste it into Claude or ChatGPT with web search on, then save its answer as a .md file (or copy it).
+2. **Import Markdown:** choose that file or paste the text; tick the contests to add.
+3. **content/contests.md** in the project: contests written there are added or updated each time the site starts (for example after a deploy). The file explains the format.
+4. **Find contests:** asks Google's AI to search the web. Google's free plan does not include web search, so this needs billing turned on for your Gemini key in Google AI Studio (then 5,000 searches a month are free; a weekly search costs nothing).
+
+Imports never change your status, result or notes, and never delete anything.
 
 ## Other commands
 

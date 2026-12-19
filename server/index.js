@@ -2,6 +2,7 @@
 import { loadConfig, loadEnvFile } from './config.js';
 import { openDb, migrate } from './db.js';
 import { createApp } from './app.js';
+import { applyContestsFile } from './contests.js';
 
 loadEnvFile();
 let config;
@@ -10,6 +11,7 @@ try { config = loadConfig(); } catch (e) { console.error(e.message); process.exi
 const db = openDb(config.dbPath);
 const applied = migrate(db);
 if (applied.length) console.log(`Applied migrations: ${applied.join(', ')}`);
+try { applyContestsFile(db, config.contestsFile, m => console.log(m)); } catch (e) { console.error('content/contests.md could not be applied:', e.message); }
 
 const app = createApp({ config, db });
 // Express 5 passes a failed listen (such as a port already in use) to this callback instead of throwing.

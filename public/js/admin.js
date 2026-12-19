@@ -1,11 +1,11 @@
 // Admin: sign in, then manage the home slideshow, albums, photos, categories, stories, awards & features,
 // the About and Contact pages, and site details.
 // Every change is saved at once through /api/admin (the server checks everything again).
-import { h, $, api, photoImg, plural } from './util.js';
+import { h, $, api, photoImg, plural, shutter } from './util.js';
 import { loadLeaflet, makeMap } from './map-util.js';
 
 const S = { csrf: '', email: '', site: null, albums: [], categories: [], photos: [], pages: [], stories: [], awards: [], tab: 'home', albumFilter: '', editStory: null, features: { map: false, suggest: false } };
-const TABS = [['home', 'Home slideshow'], ['albums', 'Albums'], ['photos', 'Photos'], ['categories', 'Categories'], ['stories', 'Stories'], ['awards', 'Awards & features'], ['pages', 'About & Contact'], ['site', 'Site details']];
+const TABS = [['home', 'Home slideshow'], ['albums', 'Albums'], ['photos', 'Photos'], ['categories', 'Categories'], ['stories', 'Stories'], ['awards', 'Awards & features'], ['pages', 'About & Contact'], ['contests', 'Contests'], ['site', 'Site details']];
 const app = () => $('#app');
 
 // ---------- helpers ----------
@@ -23,12 +23,25 @@ async function act(fn, okMsg) {
 }
 async function loadAll() {
   const [site, albums, categories, photos, pages, stories, awards, features] = await Promise.all([call('/site'), call('/albums'), call('/categories'), call('/photos'), call('/pages'), call('/stories'), call('/awards'), call('/features')]);
-  Object.assign(S, { site, albums, categories, photos, pages, stories, awards, features });
+  const [contests, contestPrefs] = await Promise.all([call('/contests'), call('/contest-settings')]);
+  Object.assign(S, { site, albums, categories, photos, pages, stories, awards, features, contests, contestPrefs });
 }
 const thumb = (p, size = '160px') => (p ? photoImg(p, { sizes: size, alt: '' }) : h('span', { class: 'ph' }));
 const albumName = id => (S.albums.find(a => a.id === id) || {}).title || 'No album';
 const field = (label, control, hint) => h('label', { class: 'f' }, h('span', {}, label), control, hint ? h('small', {}, hint) : null);
 const input = (name, value, attrs = {}) => h('input', { name, value: value ?? '', ...attrs });
+// A year chosen from a list (newest first), instead of typing it.
+function yearSelect(name, value) {
+  const now = new Date().getFullYear(), years = [];
+  for (let y = now + 1; y >= 1950; y--) years.push(y);
+  if (value && !years.includes(Number(value))) years.push(Number(value));
+  return h('select', { name }, h('option', { value: '' }, 'No year'), years.map(y => h('option', { value: y, selected: Number(value) === y }, y)));
+}
+// Date fields open the calendar when clicked anywhere, not only on the small icon.
+document.addEventListener('click', e => {
+  const d = e.target.closest && e.target.closest('input[type=date]');
+  if (d && typeof d.showPicker === 'function') { try { d.showPicker(); } catch { /* not allowed here: typing still works */ } }
+});
 const btn = (label, onclick, cls = 'b', attrs = {}) => h('button', { type: 'button', class: cls, onclick, ...attrs }, label);
 const move = (list, i, d) => { const a = [...list]; const j = i + d; if (j < 0 || j >= a.length) return a; [a[i], a[j]] = [a[j], a[i]]; return a; };
 
@@ -82,7 +95,7 @@ function render() {
   $('#who').replaceChildren(S.email, ' · ', btn('Sign out', signOut, 'link'));
   const tabs = h('nav', { class: 'a-tabs', 'aria-label': 'Admin sections' }, TABS.map(([k, l]) =>
     btn(l, () => { if (leaveStory()) { S.tab = k; render(); } }, 'tab', { 'aria-current': S.tab === k ? 'page' : null })));
-  const panel = { home: panelHome, albums: panelAlbums, photos: panelPhotos, categories: panelCategories, stories: panelStories, awards: panelAwards, pages: panelPages, site: panelSite }[S.tab]();
+  const panel = { home: panelHome, albums: panelAlbums, photos: panelPhotos, categories: panelCategories, stories: panelStories, awards: panelAwards, pages: panelPages, contests: panelContests, site: panelSite }[S.tab]();
   app().replaceChildren(tabs, panel);
 }
 
@@ -112,7 +125,7 @@ function albumForm(a = {}) {
   const coverId = a.coverPhotoId ?? (a.cover && a.cover.id);
   return [
     field('Title', input('title', a.title, { required: true, maxlength: 120 })),
-    field('Year', input('year', a.year, { type: 'number', min: 1900, max: 2200 })),
+    field('Year', yearSelect('year', a.year)),
     field('Description', h('textarea', { name: 'blurb', rows: 3, maxlength: 1000 }, a.blurb || ''), 'Shown under the title on the album page.'),
     a.id ? h('fieldset', { class: 'covers' }, h('legend', {}, 'Cover photo'),
       photos.length ? photos.map(p => h('label', { class: 'cover-opt' }, h('input', { type: 'radio', name: 'coverPhotoId', value: p.id, checked: coverId === p.id }), thumb(p), h('span', {}, p.title)))
@@ -330,7 +343,7 @@ function editPhoto(p) {
   const body = [
     h('div', { class: 'edit-th' }, thumb(p, '600px')),
     ...d0.els,
-    field('Year', input('year', p.year, { type: 'number', min: 1900, max: 2200 })),
+    field('Year', yearSelect('year', p.year)),
     field('Album', albumSelect('albumId', p.albumId ?? '')),
     categoryChecks(p.categories),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'featured', checked: p.featured }), 'Show in the home slideshow'),
@@ -578,7 +591,7 @@ function awardForm(a = {}) {
   const hidden = input('photoId', photo ? photo.id : '', { type: 'hidden' });
   return [
     h('div', { class: 'two' }, field('Title', input('title', a.title, { required: true, maxlength: 200 }), 'e.g. "Winner, Nature category"'),
-      field('Year', input('year', a.year, { type: 'number', min: 1900, max: 2200 }))),
+      field('Year', yearSelect('year', a.year))),
     field('Type', h('select', { name: 'kind' }, KINDS.map(([v, l]) => h('option', { value: v, selected: (a.kind || 'award') === v }, l)))),
     field('Organisation or publication', input('organisation', a.organisation, { maxlength: 200 }), 'e.g. "Sony World Photography Awards" or "National Geographic"'),
     field('Note', h('textarea', { name: 'note', rows: 2, maxlength: 600 }, a.note || ''), 'Optional. A sentence about it.'),
@@ -603,6 +616,126 @@ function panelAwards() {
 }
 
 // ---------- site details ----------
+// ---------- photo contests (private tracker) ----------
+const STATUS = [['watching', 'Watching'], ['entered', 'Entered'], ['results', 'Results in'], ['skipped', 'Skipped']];
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const daysLeft = d => Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(todayIso() + 'T00:00:00Z')) / 864e5);
+const prettyDate = d => (d ? new Date(d + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const isOpen = c => !c.deadline || c.deadline >= todayIso();
+const scopeName = s => (s === 'local' ? 'Local' : s === 'international' ? 'International' : '');
+
+function deadlineBadge(c) {
+  if (!c.deadline) return h('span', { class: 'badge' }, 'No deadline given');
+  const n = daysLeft(c.deadline);
+  if (n < 0) return h('span', { class: 'badge' }, 'Closed ' + prettyDate(c.deadline));
+  return h('span', { class: 'badge' + (n <= 7 ? ' warn' : n <= 14 ? ' soon' : '') }, `${prettyDate(c.deadline)} · ${n === 0 ? 'closes today' : n === 1 ? '1 day left' : n + ' days left'}`);
+}
+const feeBadge = c => (c.free === true ? h('span', { class: 'badge on' }, 'Free') : c.fee ? h('span', { class: 'badge' }, 'Fee: ' + c.fee) : null);
+
+function contestForm(c = {}) {
+  return [
+    field('Name', input('title', c.title, { required: true, maxlength: 200 })),
+    h('div', { class: 'two' }, field('Organiser', input('organiser', c.organiser, { maxlength: 200 })),
+      field('Scope', h('select', { name: 'scope' }, h('option', { value: '' }, 'Not sure'), [['local', 'Local'], ['international', 'International']].map(([v, l]) => h('option', { value: v, selected: c.scope === v }, l))))),
+    field('Link', input('url', c.url, { type: 'url', maxlength: 500, placeholder: 'https://…' })),
+    h('div', { class: 'two' }, field('Opens', input('opens', c.opens, { type: 'date' })), field('Deadline', input('deadline', c.deadline, { type: 'date' }))),
+    h('div', { class: 'two' }, field('Entry fee', input('fee', c.fee, { maxlength: 120, placeholder: 'Free, or e.g. USD 15 per photo' })), field('Categories', input('categories', c.categories, { maxlength: 300 }))),
+    field('Prizes', input('prizes', c.prizes, { maxlength: 400 })),
+    field('Who can enter', input('eligibility', c.eligibility, { maxlength: 400 })),
+    field('Details', h('textarea', { name: 'details', rows: 2, maxlength: 1000 }, c.details || '')),
+    h('div', { class: 'two' }, field('Status', h('select', { name: 'status' }, STATUS.map(([v, l]) => h('option', { value: v, selected: (c.status || 'watching') === v }, l)))),
+      field('Result', input('result', c.result, { maxlength: 400, placeholder: 'e.g. Shortlisted, Honourable mention' }))),
+    field('My notes', h('textarea', { name: 'notes', rows: 2, maxlength: 2000 }, c.notes || ''), 'Private. Imports never change your status, result or notes.')
+  ];
+}
+const contestBody = fd => Object.fromEntries(['title', 'organiser', 'scope', 'url', 'opens', 'deadline', 'fee', 'categories', 'prizes', 'eligibility', 'details', 'status', 'result', 'notes'].map(k => [k, fd.get(k)]));
+
+// A checklist of contests (from the AI or a Markdown file) to add; nothing is saved until "Add".
+function importPreview(title, items, problems, source, note) {
+  if (!items.length) { toast(problems[0] || 'No contests found.', true); return; }
+  const rows = items.map((c, i) => h('label', { class: 'c-pick' },
+    h('input', { type: 'checkbox', name: 'pick', value: i, checked: true }),
+    h('span', { class: 'grow' }, h('b', {}, c.title),
+      h('small', {}, [c.organiser, scopeName(c.scope), c.deadline ? 'deadline ' + prettyDate(c.deadline) : 'no deadline given', c.fee].filter(Boolean).join(' · ')),
+      c.url ? h('small', {}, h('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer' }, c.url), c.linkOk === false ? h('span', { class: 'bad-text' }, '  · link did not open: check it') : null) : h('small', { class: 'bad-text' }, 'No link'),
+      c.existingId ? h('small', { class: 'muted' }, 'Already on your list: its details will be updated') : null)));
+  dialog(title, [note ? h('p', { class: 'muted' }, note) : null, h('div', { class: 'c-picks' }, rows),
+    problems.length ? h('details', { class: 'muted' }, h('summary', {}, `${problems.length} skipped`), h('ul', {}, problems.map(p => h('li', {}, p)))) : null],
+  async fd => {
+    const chosen = fd.getAll('pick').map(Number).map(i => items[i]);
+    if (!chosen.length) throw new Error('Tick at least one contest.');
+    const r = await call('/contests/import', { method: 'POST', body: { items: chosen, source } });
+    await saved(`${plural(r.added, 'contest')} added, ${r.updated} updated`)();
+  }, { saveLabel: 'Add ticked contests' }).classList.add('wide');
+}
+
+function findContests() {
+  const wait = h('dialog', { class: 'dlg' }, h('div', { class: 'dlg-form' }, h('h2', {}, 'Finding contests…'), shutter('Searching the web'), h('p', { class: 'muted' }, 'This can take up to a minute.')));
+  document.body.append(wait); wait.showModal();
+  call('/contests/find', { method: 'POST', body: {} })
+    .then(r => { wait.close(); wait.remove(); importPreview('Contests found', r.items, [], 'ai', 'Found by Google\'s AI search. It can be wrong: open each link and check the dates and rules before you enter.'); })
+    .catch(e => { wait.close(); wait.remove(); toast(e.message, true); if (e.status === 401) showLogin(); });
+}
+
+function importMarkdown() {
+  const file = input('file', '', { type: 'file', accept: '.md,.markdown,.txt,text/markdown,text/plain' });
+  const area = h('textarea', { name: 'markdown', rows: 10, placeholder: '## Contest name\n- Link: https://…\n- Deadline: 2027-02-28\n…' });
+  file.addEventListener('change', async () => { const f = file.files[0]; if (f) area.value = await f.text(); });
+  dialog('Import contests from Markdown', [
+    h('p', { class: 'muted' }, 'Choose a .md file, or paste the text an AI gave you. Use the format in "Research prompt (.md)". You will see the list before anything is added.'),
+    field('File', file), field('Or paste', area)
+  ], async fd => {
+    const md = String(fd.get('markdown') || '').trim();
+    if (!md) throw new Error('Choose a file or paste the Markdown first.');
+    const r = await call('/contests/parse-markdown', { method: 'POST', body: { markdown: md } });
+    if (!r.items.length) throw new Error(r.problems[0] || 'No contests found.');
+    setTimeout(() => importPreview('Contests in the file', r.items, r.problems, 'markdown'), 0);
+  }, { saveLabel: 'Preview' });
+}
+
+function contestSettings() {
+  const p = S.contestPrefs, cats = [...new Set([...S.categories.map(c => c.name), ...p.genres])];
+  dialog('Which contests can you enter?', [
+    field('Where you live', input('residence', p.residence, { required: true, maxlength: 80 }), 'Local contests there, and international ones that accept entries from there.'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'freeOnly', checked: p.freeOnly }), 'Free to enter only'),
+    h('fieldset', { class: 'checks' }, h('legend', {}, 'Preferred genres (optional)'), cats.map(g => h('label', {}, h('input', { type: 'checkbox', name: 'genres', value: g, checked: p.genres.includes(g) }), g)))
+  ], async fd => {
+    await call('/contest-settings', { method: 'PUT', body: { residence: fd.get('residence'), freeOnly: fd.has('freeOnly'), genres: fd.getAll('genres') } });
+    await saved('Saved: used by "Find contests" and the research prompt')();
+  });
+}
+
+function panelContests() {
+  const p = S.contestPrefs, view = S.contestView || 'open';
+  const lists = {
+    open: S.contests.filter(c => isOpen(c) && c.status === 'watching'),
+    entered: S.contests.filter(c => c.status === 'entered' || c.status === 'results'),
+    closed: S.contests.filter(c => c.status === 'skipped' || (!isOpen(c) && c.status === 'watching')),
+    all: S.contests
+  };
+  const list = lists[view];
+  const setStatus = (c, status) => act(() => call('/contests/' + c.id, { method: 'PATCH', body: { status } }), 'Status saved');
+  return h('section', {},
+    h('div', { class: 'row between' }, h('h1', {}, 'Photo contests'),
+      h('div', { class: 'row' },
+        btn('Find contests', findContests, 'b primary', { disabled: !S.features.suggest, title: S.features.suggest ? 'Search the web with Google\'s AI (free, daily limit)' : 'Add GEMINI_API_KEY to .env' }),
+        h('a', { class: 'b', href: '/api/admin/contests/prompt.md', download: 'find-photo-contests.md' }, 'Research prompt (.md)'),
+        btn('Import Markdown', importMarkdown),
+        btn('Add contest', () => dialog('Add a contest', contestForm(), async fd => { await call('/contests', { method: 'POST', body: contestBody(fd) }); await saved('Contest added')(); })))),
+    h('p', { class: 'muted' }, `Private: only you see this. Looking for contests open to residents of ${p.residence}${p.freeOnly ? ', free to enter' : ''}${p.genres.length ? ', preferring ' + p.genres.join(', ') : ''}. `, btn('Change', contestSettings, 'link')),
+    h('nav', { class: 'row c-views', 'aria-label': 'Show contests' }, [['open', 'Open'], ['entered', 'Entered'], ['closed', 'Closed & skipped'], ['all', 'All']].map(([k, l]) =>
+      btn(`${l} (${lists[k].length})`, () => { S.contestView = k; render(); }, 'tab', { 'aria-current': view === k ? 'page' : null }))),
+    list.length ? h('ul', { class: 'list' }, list.map(c => h('li', { class: 'item c-item' },
+      h('div', { class: 'grow' },
+        h('b', {}, c.url ? h('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer' }, c.title + ' ↗') : c.title),
+        h('small', {}, [c.organiser, scopeName(c.scope), c.categories].filter(Boolean).join(' · ')),
+        h('div', { class: 'row c-badges' }, deadlineBadge(c), feeBadge(c), c.result ? h('span', { class: 'badge on' }, c.result) : null, c.notes ? h('span', { class: 'badge', title: c.notes }, 'Notes') : null)),
+      h('select', { 'aria-label': 'Status of ' + c.title, onchange: e => setStatus(c, e.target.value) }, STATUS.map(([v, l]) => h('option', { value: v, selected: c.status === v }, l))),
+      btn('Edit', () => dialog('Edit contest', contestForm(c), async fd => { await call('/contests/' + c.id, { method: 'PATCH', body: contestBody(fd) }); await saved('Contest saved')(); }), 'b'),
+      btn('Delete', () => { if (confirm(`Delete "${c.title}" from your list?`)) act(() => call('/contests/' + c.id, { method: 'DELETE' }), 'Contest deleted'); }, 'b danger'))))
+      : h('p', { class: 'muted' }, view === 'open' ? 'No open contests on your list. Use "Find contests", or import a Markdown list.' : 'Nothing here.'));
+}
+
 function panelSite() {
   const s = S.site || { social: {} };
   const form = h('form', { class: 'site' },

@@ -23,7 +23,10 @@ const schema = z.object({
   MAPTILER_KEY: z.string().trim().min(8).max(300).regex(/^[A-Za-z0-9._-]+$/, 'letters, digits, . - and _ only').optional(),
   MAPTILER_MAP: z.string().trim().regex(/^[a-z0-9-]{1,60}$/).default('dataviz-dark'),
   GEMINI_API_KEY: z.string().trim().min(10).max(300).regex(/^[A-Za-z0-9._-]+$/, 'letters, digits, . - and _ only').optional(), // newer Google keys contain dots
-  GEMINI_MODEL: z.string().trim().regex(/^[a-z0-9.-]{1,60}$/).default('gemini-3.5-flash-lite')
+  GEMINI_MODEL: z.string().trim().regex(/^[a-z0-9.-]{1,60}$/).default('gemini-3.5-flash-lite'),
+  // The contest search uses Google Search through Gemini. Google's free plan does not include search on
+  // current models; with billing on, 5,000 searches a month are free (then charged).
+  GEMINI_SEARCH_MODEL: z.string().trim().regex(/^[a-z0-9.-]{1,60}$/).default('gemini-3.5-flash-lite')
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV === 'production' && (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32)) {
     ctx.addIssue({ code: 'custom', path: ['SESSION_SECRET'], message: 'must be at least 32 characters in production' });
@@ -58,7 +61,8 @@ export function loadConfig(env = process.env) {
     // Map tiles and place search (server side only; the key never reaches the browser).
     maptiler: c.MAPTILER_KEY ? { key: c.MAPTILER_KEY, map: c.MAPTILER_MAP } : null,
     // Suggested titles and captions (Google Gemini; server side only).
-    gemini: c.GEMINI_API_KEY ? { key: c.GEMINI_API_KEY, model: c.GEMINI_MODEL } : null
+    gemini: c.GEMINI_API_KEY ? { key: c.GEMINI_API_KEY, model: c.GEMINI_MODEL, searchModel: c.GEMINI_SEARCH_MODEL } : null,
+    contestsFile: path.join(ROOT, 'content', 'contests.md')
   };
 }
 
