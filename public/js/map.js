@@ -26,7 +26,7 @@ export async function renderMap(root, ctx) {
       h('button', { type: 'button', class: 'map-clear', onclick: () => { chosen.clear(); filter.querySelectorAll('input').forEach(i => { i.checked = false; }); draw(true); } }, 'Show all'))) : null;
   const box = h('div', { class: 'map-box', role: 'region', 'aria-label': 'Map of where the photos were taken' });
   root.replaceChildren(h('section', { class: 'map-page' },
-    h('header', { class: 'map-head' }, h('div', {}, h('p', { class: 'kicker' }, 'Map'), h('h1', {}, 'Where the light found me')), filter, count),
+    h('header', { class: 'map-head' }, h('div', {}, h('p', { class: 'kicker' }, 'Map'), h('h1', {}, 'Where light stood still, through my lens')), filter, count),
     box));
 
   const map = makeMap(L, box, { center: [12, 122], zoom: 5 });
