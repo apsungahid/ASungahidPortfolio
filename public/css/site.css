@@ -72,8 +72,11 @@ body.is-home .foot { display: none; }
 @media (min-width: 900px) { .home-text { max-width: 36vw; } }
 
 /* gallery: album panels (like icc.dualcrest.com/gallery) */
-.gallery { position: relative; background: #000; }
-.panels { display: flex; height: 100vh; height: 100svh; min-height: 560px; max-height: 1000px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+/* The gallery panels and the Map page fill the screen above the footer exactly, so no scroll bar appears. */
+body:has(.gallery, .map-page) { min-height: 100svh; }
+main:has(.gallery, .map-page) { display: flex; flex-direction: column; }
+.gallery { position: relative; flex: 1; display: flex; flex-direction: column; background: #000; }
+.panels { display: flex; flex: 1 1 380px; min-height: 380px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
 .panels::-webkit-scrollbar { display: none; }
 .panels:focus-visible { outline-offset: -3px; }
 .panel { position: relative; flex: 0 0 33.3333%; overflow: hidden; scroll-snap-align: start; text-decoration: none; color: #fff; border-right: 1px solid rgba(255, 255, 255, .06); isolation: isolate; }
@@ -99,7 +102,7 @@ body.is-home .foot { display: none; }
 .round svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .round:disabled { opacity: .3; cursor: default; }
 @media (max-width: 960px) { .panel { flex-basis: 50%; } }
-@media (max-width: 640px) { .panel, .panels.n2 .panel { flex-basis: 86%; } .panels { height: 82vh; height: 82svh; min-height: 480px; } }
+@media (max-width: 640px) { .panel, .panels.n2 .panel { flex-basis: 86%; } }
 @media (hover: none) { .panel-img img { filter: brightness(.62); } }
 @media (prefers-reduced-motion: reduce) { .panel-img img, .panel-txt::before { transition: none; } .panel:hover .panel-img img { transform: scale(1.02); } }
 
@@ -259,9 +262,6 @@ body.is-over .menu-btn { border-color: rgba(255, 255, 255, .5); color: #fff; }
 @media (max-width: 640px) { .aw-year { grid-template-columns: 1fr; gap: 12px; } .aw.has-photo { grid-template-columns: 1fr 96px; } }
 
 /* Map page (/map, js/map.js); Leaflet's own styles come from /vendor/leaflet/leaflet.css */
-/* The page fills the screen exactly (the map takes the height left over), so no scroll bar appears. */
-body:has(.map-page) { min-height: 100svh; }
-main:has(.map-page) { display: flex; flex-direction: column; }
 .map-page { flex: 1; display: flex; flex-direction: column; padding: clamp(18px, 3vw, 32px) var(--gut); }
 .map-head, .map-box { width: 90%; margin-inline: auto; }
 @media (max-width: 640px) { .map-head, .map-box { width: 100%; } }
