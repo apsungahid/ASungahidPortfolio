@@ -1,0 +1,37 @@
+/* Motion and feedback (js/motion.js), on the public site and in the admin.
+   The more often something is used, the less it moves: tabs, menus and stepping through photos are instant. */
+:root { --ease-out: cubic-bezier(.2, .8, .2, 1); }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(.95); } }
+
+/* waits over 400 ms: a bar at the top and a spinner on the pressed button */
+.busy-bar { position: fixed; inset: 0 0 auto; z-index: 100; height: 3px; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity .15s; }
+.busy-bar.on { opacity: 1; }
+.busy-bar::before { content: ''; position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 3px; background: var(--amber); animation: busy-slide 1.1s ease-in-out infinite; }
+@keyframes busy-slide { from { left: -40%; } to { left: 100%; } }
+.is-busy::after { content: ''; display: inline-block; width: .8em; height: .8em; margin-left: .5em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -.1em; animation: busy-spin .7s linear infinite; }
+@keyframes busy-spin { to { transform: rotate(360deg); } }
+
+/* two icons in one place that crossfade with a blur when the button's aria-expanded changes */
+.icon-swap { display: inline-grid; place-items: center; }
+.icon-swap > * { grid-area: 1 / 1; transition: opacity .22s, filter .22s, transform .22s var(--ease-out); }
+.icon-swap > :last-child, [aria-expanded='true'] > .icon-swap > :first-child { opacity: 0; filter: blur(4px); transform: scale(.6); }
+[aria-expanded='true'] > .icon-swap > :last-child { opacity: 1; filter: none; transform: none; }
+
+/* popups: the page dims, the box comes in, then the focus ring lands (stageFocus) */
+.stage-wait:focus-visible { outline-color: transparent; }
+dialog[open]::backdrop { animation: fade-in .14s ease-out; }
+dialog[open] { animation: fade-in .16s ease-out .05s backwards; }
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] { animation-name: pop-in; animation-timing-function: var(--ease-out); }
+  .pulse { animation: pulse-ring .5s ease-out; }
+  @keyframes pulse-ring { from { box-shadow: 0 0 0 0 rgba(217, 164, 65, .6); } to { box-shadow: 0 0 0 .6rem rgba(217, 164, 65, 0); } }
+  .band-back { transition: transform .4s var(--ease-out); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .icon-swap > * { transform: none !important; }
+  .busy-bar::before { left: 0; width: 100%; animation: busy-fade 1s ease-in-out infinite alternate; }
+  @keyframes busy-fade { from { opacity: .35; } to { opacity: 1; } }
+  .is-busy::after { animation: busy-fade 1s ease-in-out infinite alternate; }
+}

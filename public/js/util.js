@@ -76,6 +76,10 @@ const ICONS = {
   send: () => [svgEl('path', { d: 'M21 3.5 3 10.8l6.6 2.4L19 6.5l-7.4 8.2.3 5.8 3.4-4.2' })],
   play: () => [svgEl('rect', { x: 3, y: 4.5, width: 18, height: 15, rx: 3 }), svgEl('path', { d: 'M10 9v6l5-3z', fill: 'currentColor', stroke: 'none' })],
   globe: () => [svgEl('circle', { cx: 12, cy: 12, r: 9 }), svgEl('path', { d: 'M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' })],
+  menu: () => [svgEl('path', { d: 'M4 7h16M4 12h16M4 17h16' })],
+  close: () => [svgEl('path', { d: 'M6 6l12 12M18 6 6 18' })],
+  expand: () => [svgEl('path', { d: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5' })],
+  shrink: () => [svgEl('path', { d: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' })],
   link: () => [svgEl('path', { d: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1' }), svgEl('path', { d: 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1' })]
 };
 // The icon for each link platform; platforms without their own use a general one.
@@ -87,6 +91,9 @@ export function icon(name, size = 20) {
   return svgEl('svg', { class: 'icon', viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor',
     'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' }, ...ICONS[name]());
 }
+
+// Two icons in one place: `a`, or `b` while the button's aria-expanded is true (they crossfade, css/motion.css).
+export const iconSwap = (a, b, size = 20) => h('span', { class: 'icon-swap', 'aria-hidden': 'true' }, icon(a, size), icon(b, size));
 
 // The loading indicator: a camera's aperture blades turning. Announced as "Loading" to screen readers.
 export function shutter(label = 'Loading') {

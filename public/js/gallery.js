@@ -3,6 +3,7 @@
 // album or category (banner, "All galleries", a sticky row of the others, photos at their own shape in columns, viewer).
 import { h, api, photoImg, reducedMotion, plural, exposure } from './util.js';
 import { openLightbox } from './lightbox.js';
+import { nudge } from './motion.js';
 
 const photographs = n => plural(n, 'photograph');
 const arrow = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
@@ -42,10 +43,14 @@ async function renderPanels(root, ctx, key) {
 
   const first = () => { const x = track.scrollLeft; let best = 0, d = Infinity; panels.forEach((p, i) => { const dd = Math.abs(p.offsetLeft - x); if (dd < d) { d = dd; best = i; } }); return best; };
   const go = i => { const p = panels[Math.max(0, Math.min(panels.length - 1, i))]; track.scrollTo({ left: p.offsetLeft, behavior: reducedMotion() ? 'auto' : 'smooth' }); };
-  const update = () => { prev.disabled = track.scrollLeft < 4; next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4; };
+  const atStart = () => track.scrollLeft < 4, atEnd = () => track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
+  // Past the first or last panel the row gives a little, instead of stopping dead.
+  const step = d => (d < 0 ? atStart() : atEnd()) ? nudge(track, d) : go(first() + d);
+  track.addEventListener('wheel', e => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && (e.deltaX < 0 ? atStart() : atEnd())) nudge(track, Math.sign(e.deltaX)); }, { passive: true });
+  const update = () => { prev.disabled = atStart(); next.disabled = atEnd(); };
   let raf = 0;
   track.addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(update); }, { passive: true });
-  track.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { e.preventDefault(); go(first() + 1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); go(first() - 1); } });
+  track.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } });
   root.replaceChildren(h('section', { class: 'gallery' }, h('h1', { class: 'sr-only' }, view.title), viewSwitch, track,
     h('div', { class: 'slider-controls' }, prev, next)));
   requestAnimationFrame(update);

@@ -50,6 +50,8 @@ Each page address has its own title, description and link preview (photo) when s
 The menu only shows Stories, Awards, About and Contact once they have content. The footer has a
 small "Admin" link.
 
+**Motion:** `public/js/motion.js` and `public/css/motion.css` hold the shared effects (pulse, staged popups, rubber band, loading bar). Things used often, such as tabs and menus, stay instant. With "reduce motion" on, effects fade instead of moving.
+
 ## Photos
 
 - Upload in the admin (JPEG, PNG, WebP, AVIF; 25 MB per file). Originals stay private in `data/uploads/` and are never served. Visitors only get web-sized copies (longest side at most 2048px; the JPEG used for link previews at most 1600px), made without cropping and without GPS or other camera metadata.

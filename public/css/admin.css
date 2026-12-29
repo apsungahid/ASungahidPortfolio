@@ -69,7 +69,12 @@ textarea { resize: vertical; }
 .dlg { background: var(--bg2); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 0; width: min(620px, 94vw); max-height: 92vh; }
 .dlg::backdrop { background: rgba(0, 0, 0, .7); }
 .dlg-form { padding: 20px 22px; } .dlg-form h2 { margin-top: 0; }
-.edit-th { height: 180px; background: #000; border-radius: 6px; overflow: hidden; margin-bottom: 14px; } .edit-th img { object-fit: contain; }
+.edit-th { position: relative; display: block; width: 100%; padding: 0; border: 0; cursor: zoom-in; height: 180px; transition: height .25s cubic-bezier(.2, .8, .2, 1); background: #000; border-radius: 6px; overflow: hidden; margin-bottom: 14px; } .edit-th img { object-fit: contain; }
+
+.edit-th[aria-expanded='true'] { height: min(62vh, 560px); cursor: zoom-out; }
+.edit-th .icon-swap { position: absolute; right: 8px; bottom: 8px; padding: 6px; border-radius: 50%; background: rgba(0, 0, 0, .6); }
+@media (prefers-reduced-motion: reduce) { .edit-th { transition: none; } }
+.dlg.ask { width: min(440px, 94vw); } .ask p { margin: 0 0 18px; }
 
 #toast { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 20px); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 6px; opacity: 0; transition: .2s; pointer-events: none; max-width: min(90vw, 560px); white-space: pre-line; line-height: 1.45; z-index: 50; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); } #toast.bad { background: var(--bad); color: #1a0a06; }

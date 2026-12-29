@@ -3,7 +3,7 @@
 // /gallery/categories, /gallery/categories/<category>, /stories, /stories/<story>,
 // /awards, /about, /contact. Stories, Awards, About and Contact appear in the menu once they have content.
 // Anything else: not found.
-import { h, $, api, icon, shutter, platformIcon } from './util.js';
+import { h, $, api, icon, iconSwap, shutter, platformIcon } from './util.js';
 import { platformName, linkText } from './platforms.js';
 import { renderHome } from './home.js';
 import { renderGallery, renderCategories, renderAlbum, renderCategory } from './gallery.js';
@@ -11,6 +11,7 @@ import { renderAbout, renderContact } from './pages.js';
 import { renderStories, renderStory, renderAwards } from './stories.js';
 import { closeLightbox } from './lightbox.js';
 import { renderMap } from './map.js';
+import { rubberBand } from './motion.js';
 
 const ROUTES = [
   [/^\/$/, renderHome, 'home'],
@@ -106,11 +107,17 @@ window.addEventListener('popstate', route);
 document.addEventListener('contextmenu', e => { if (e.target.closest('img')) e.preventDefault(); });
 document.addEventListener('dragstart', e => { if (e.target.closest('img')) e.preventDefault(); });
 
+// Past the top or end of a page the page stretches a little and springs back (not on the home page, which
+// does not scroll, and not behind the viewer or the open phone menu).
+rubberBand($('#main'), () => ['is-home', 'lb-on', 'menu-open'].some(c => document.body.classList.contains(c)));
+
 // Phone menu: the button shows and hides the links.
+const menuWord = h('span', { class: 'menu-word' }, 'Menu');
+$('#menu-btn').replaceChildren(iconSwap('menu', 'close', 16), menuWord);
 function setMenu(open) {
   document.body.classList.toggle('menu-open', open);
   $('#menu-btn').setAttribute('aria-expanded', String(open));
-  $('#menu-btn').textContent = open ? 'Close' : 'Menu';
+  menuWord.textContent = open ? 'Close' : 'Menu';
 }
 $('#menu-btn').addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('menu-open')) { setMenu(false); $('#menu-btn').focus(); } });

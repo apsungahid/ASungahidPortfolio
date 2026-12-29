@@ -1,8 +1,9 @@
 // Admin: sign in, then manage the home slideshow, albums, photos, categories, stories, awards & features,
 // the About and Contact pages, and site details.
 // Every change is saved at once through /api/admin (the server checks everything again).
-import { h, $, api, photoImg, plural, shutter } from './util.js';
+import { h, $, api, photoImg, plural, shutter, iconSwap } from './util.js';
 import { loadLeaflet, makeMap } from './map-util.js';
+import { pulse, rubberBand, stageFocus, busyWhile } from './motion.js';
 import { PLATFORMS, EXAMPLE_URL, platformName } from './platforms.js';
 
 const S = { csrf: '', email: '', site: null, albums: [], categories: [], photos: [], pages: [], stories: [], awards: [], tab: 'home', albumFilter: '', editStory: null, features: { map: false, suggest: false } };
@@ -10,10 +11,12 @@ const TABS = [['home', 'Home slideshow'], ['albums', 'Albums'], ['photos', 'Phot
 const app = () => $('#app');
 
 // ---------- helpers ----------
-const call = (path, opts = {}) => api('/api/admin' + path, { ...opts, headers: { 'X-CSRF-Token': S.csrf } });
+// Anything that takes over 400 ms shows the bar at the top and a spinner on the pressed button.
+const call = (path, opts = {}) => busyWhile(api('/api/admin' + path, { ...opts, headers: { 'X-CSRF-Token': S.csrf } }));
 let toastTimer = 0;
 function toast(msg, bad = false) {
   const t = $('#toast'); t.textContent = msg; t.className = 'on' + (bad ? ' bad' : '');
+  if (!bad) pulse(t); // confirms the change
   // Long error messages stay up long enough to read.
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, bad ? Math.min(15000, 3500 + msg.length * 40) : 3500);
 }
@@ -49,6 +52,25 @@ const AI_NAME = { gemini: 'Gemini', openai: 'ChatGPT' };
 const btn = (label, onclick, cls = 'b', attrs = {}) => h('button', { type: 'button', class: cls, onclick, ...attrs }, label);
 const move = (list, i, d) => { const a = [...list]; const j = i + d; if (j < 0 || j >= a.length) return a; [a[i], a[j]] = [a[j], a[i]]; return a; };
 
+// Shows a dialog staged: the page dims, the box comes in, then the focus ring lands (motion.css).
+function openDialog(d, first) {
+  document.body.append(d); d.showModal();
+  stageFocus(first || document.activeElement);
+}
+// Asks before something that cannot be undone, or that loses work. Starts on Cancel, so Enter alone never confirms it.
+// Resolves to true or false; `then` runs only on yes.
+function ask(message, ok = 'Delete', then = null) {
+  return new Promise(resolve => {
+    let answered = false;
+    const answer = yes => { if (answered) return; answered = true; d.close(); d.remove(); if (yes && then) then(); resolve(yes); };
+    const cancel = btn('Cancel', () => answer(false), 'b ghost');
+    const d = h('dialog', { class: 'dlg ask', role: 'alertdialog', 'aria-label': message }, h('div', { class: 'dlg-form' },
+      h('p', {}, message), h('div', { class: 'row end' }, cancel, btn(ok, () => answer(true), 'b danger'))));
+    d.addEventListener('close', () => answer(false)); // Esc
+    openDialog(d, cancel);
+  });
+}
+
 // A modal dialog holding a form. onSave(formData) may throw; the message shows in the dialog.
 function dialog(title, body, onSave, { saveLabel = 'Save', extra = null } = {}) {
   const err = h('p', { class: 'err', role: 'alert' });
@@ -63,7 +85,7 @@ function dialog(title, body, onSave, { saveLabel = 'Save', extra = null } = {}) 
     finally { submit.disabled = false; }
   });
   d.addEventListener('close', () => d.remove());
-  document.body.append(d); d.showModal();
+  openDialog(d, form.querySelector('[name=title], [name=name]')); // the cursor starts in the main field
   return d;
 }
 const saved = msg => async () => { toast(msg); await refresh(); };
@@ -98,7 +120,7 @@ async function signOut() {
 function render() {
   $('#who').replaceChildren(S.email, ' · ', btn('Sign out', signOut, 'link'));
   const tabs = h('nav', { class: 'a-tabs', 'aria-label': 'Admin sections' }, TABS.map(([k, l]) =>
-    btn(l, () => { if (leaveStory()) { S.tab = k; render(); } }, 'tab', { 'aria-current': S.tab === k ? 'page' : null })));
+    btn(l, async () => { if (await leaveStory()) { S.tab = k; render(); } }, 'tab', { 'aria-current': S.tab === k ? 'page' : null })));
   const panel = { home: panelHome, albums: panelAlbums, photos: panelPhotos, categories: panelCategories, stories: panelStories, awards: panelAwards, pages: panelPages, contests: panelContests, site: panelSite }[S.tab]();
   app().replaceChildren(tabs, panel);
 }
@@ -157,7 +179,7 @@ function panelAlbums() {
       btn('↓', () => reorder(move(ids, i, 1)), 'b icon', { 'aria-label': 'Move ' + a.title + ' down', disabled: i === S.albums.length - 1 }),
       btn('Photos', () => { S.tab = 'photos'; S.albumFilter = String(a.id); render(); }, 'b ghost'),
       btn('Edit', () => dialog('Edit album', albumForm(a), async fd => { await call('/albums/' + a.id, { method: 'PATCH', body: albumBody(fd) }); await saved('Album saved')(); }), 'b'),
-      btn('Delete', () => { if (confirm(`Delete the album "${a.title}"? Its ${plural(a.count, 'photo')} stay in Photos, without an album.`)) act(() => call('/albums/' + a.id, { method: 'DELETE' }), 'Album deleted'); }, 'b danger'))))
+      btn('Delete', () => ask(`Delete the album "${a.title}"? Its ${plural(a.count, 'photo')} stay in Photos, without an album.`, 'Delete', () => act(() => call('/albums/' + a.id, { method: 'DELETE' }), 'Album deleted')), 'b danger'))))
       : h('p', { class: 'muted' }, 'No albums yet. Create one, then upload photos into it.'));
 }
 
@@ -229,7 +251,7 @@ function pickOnMap(start = {}) {
     }
     useBtn.addEventListener('click', () => { resolve(chosen); d.close(); });
     d.addEventListener('close', () => { if (map) map.remove(); d.remove(); resolve(null); });
-    document.body.append(d); d.showModal(); show();
+    openDialog(d); show();
     loadLeaflet().then(mod => {
       L = mod;
       map = makeMap(L, box, { center: chosen ? [chosen.lat, chosen.lng] : [12, 122], zoom: chosen ? 13 : 5 });
@@ -332,6 +354,8 @@ function storagePanel() {
 function uploadBox() {
   const status = h('p', { class: 'muted', role: 'status' });
   const fit = h('div', { 'aria-live': 'polite' });
+  const meterFill = h('span'), meter = h('div', { class: 'meter', hidden: true, 'aria-hidden': 'true' }, meterFill); // the text beside it says the same
+  const progress = (n, of) => { meter.hidden = !of; meterFill.style.width = (of ? Math.max(3, n / of * 100) : 0) + '%'; };
   const cards = h('div', { class: 'up-cards' });
   const saveAll = h('button', { type: 'button', class: 'b primary', hidden: true }, 'Save details');
   const done = h('div', { class: 'row up-done', hidden: true }, saveAll, h('small', {}, 'Saves the title, caption, description and location of each new photo.'));
@@ -342,7 +366,7 @@ function uploadBox() {
     field('Album', albumSelect('albumId', /^\d+$/.test(S.albumFilter) ? S.albumFilter : '', 'No album (choose later)')),
     categoryChecks(),
     field('New category', input('newCategory', '', { maxlength: 40, placeholder: 'e.g. Underwater' }), 'Optional. Added to the list and given to these photos.'),
-    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'b primary' }, 'Upload')), status);
+    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'b primary' }, 'Upload')), status, meter);
   form.elements.files.addEventListener('change', () => fit.replaceChildren(...[uploadFit([...form.elements.files.files])].filter(Boolean)));
   const list = [];
 
@@ -364,7 +388,7 @@ function uploadBox() {
     });
     for (const c of batch) {
       c.state.textContent = 'Uploading…';
-      status.textContent = `Uploading ${ok + failed + 1} of ${batch.length}…`;
+      status.textContent = `Uploading ${ok + failed + 1} of ${batch.length}…`; progress(ok + failed, batch.length);
       const body = new FormData();
       body.append('files', c.file);
       if (fd.get('albumId')) body.append('albumId', fd.get('albumId'));
@@ -379,9 +403,10 @@ function uploadBox() {
         failed++; c.state.textContent = 'Not uploaded: ' + x.message; c.el.classList.add('bad');
         if (x.status === 401) return showLogin();
       }
+      progress(ok + failed, batch.length);
       URL.revokeObjectURL(c.url);
     }
-    b.disabled = false; status.textContent = ''; form.elements.files.value = ''; fit.replaceChildren();
+    b.disabled = false; status.textContent = ''; progress(0, 0); form.elements.files.value = ''; fit.replaceChildren();
     call('/storage').then(st => { S.storage = st; }).catch(() => {}); // so the next upload's check counts these photos
     toast(`${plural(ok, 'photo')} uploaded${failed ? `, ${failed} failed` : ''}`, failed > 0);
     done.hidden = saveAll.hidden = !list.some(c => c.photo);
@@ -404,7 +429,9 @@ function uploadBox() {
 function editPhoto(p) {
   const d0 = detailFields(p);
   const body = [
-    h('div', { class: 'edit-th' }, thumb(p, '600px')),
+    // click the preview to see it larger
+    h('button', { type: 'button', class: 'edit-th', 'aria-expanded': 'false', 'aria-label': 'Bigger preview', title: 'Bigger or smaller preview',
+      onclick: e => { const t = e.currentTarget; t.setAttribute('aria-expanded', String(t.getAttribute('aria-expanded') !== 'true')); } }, thumb(p, '600px'), iconSwap('expand', 'shrink', 18)),
     ...d0.els,
     field('Year', yearSelect('year', p.year)),
     field('Album', albumSelect('albumId', p.albumId ?? '')),
@@ -412,8 +439,8 @@ function editPhoto(p) {
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'featured', checked: p.featured }), 'Show in the home slideshow'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'lockCrop', checked: p.lockCrop }), 'Always show the whole photo (never crop it in tiles and covers)')
   ];
-  const del = btn('Delete photo', () => {
-    if (!confirm(`Delete "${p.title}"? The photo and all its sizes are removed for good.`)) return;
+  const del = btn('Delete photo', async () => {
+    if (!await ask(`Delete "${p.title}"? The photo and all its sizes are removed for good.`)) return;
     d.close(); act(() => call('/photos/' + p.id, { method: 'DELETE' }), 'Photo deleted');
   }, 'b danger');
   const d = dialog('Edit photo', body, async fd => {
@@ -485,7 +512,7 @@ function pickPhoto(title = 'Choose a photo') {
       S.photos.length ? [h('h3', {}, 'Or pick one you uploaded'), h('div', { class: 'pick' }, S.photos.map(p => h('button', { type: 'button', class: 'pick-i', 'aria-label': 'Choose ' + p.title, onclick: () => finish(p) }, thumb(p), h('span', {}, p.title))))] : null,
       h('div', { class: 'row end' }, btn('Cancel', () => finish(null), 'b ghost'))));
     d.addEventListener('close', () => { d.remove(); if (!done) { done = true; resolve(null); } });
-    document.body.append(d); d.showModal();
+    openDialog(d);
   });
 }
 
@@ -547,7 +574,7 @@ function pageEditor(pg) {
         btn('No photo', () => { photo = null; paintPhoto(); }, 'b ghost'))),
     h('div', { class: 'row' }, h('button', { type: 'submit', class: 'b primary' }, pg.saved ? 'Save' : 'Save and show on the site'),
       pg.saved ? h('a', { class: 'b ghost', href: '/' + pg.slug, target: '_blank', rel: 'noopener' }, 'View page ↗') : null,
-      pg.saved ? btn('Hide page', () => { if (confirm(`Hide the ${contact ? 'Contact' : 'About'} page from the site? Its text is deleted; save it again to bring it back.`)) act(() => call('/pages/' + pg.slug, { method: 'DELETE' }), 'Page hidden'); }, 'b danger') : null));
+      pg.saved ? btn('Hide page', () => ask(`Hide the ${contact ? 'Contact' : 'About'} page from the site? Its text is deleted; save it again to bring it back.`, 'Hide page', () => act(() => call('/pages/' + pg.slug, { method: 'DELETE' }), 'Page hidden')), 'b danger') : null));
   form.addEventListener('submit', e => {
     e.preventDefault();
     const fd = new FormData(form);
@@ -597,14 +624,14 @@ function pickPhotos(title = 'Add photos') {
       h('h3', {}, 'Or pick from your photos (click in the order you want)'), grid,
       h('div', { class: 'row end' }, btn('Cancel', () => finish([]), 'b ghost'), addBtn)));
     d.addEventListener('close', () => { d.remove(); if (!done) { done = true; resolve([]); } });
-    document.body.append(d); d.showModal();
+    openDialog(d);
   });
 }
 
 // ---------- stories ----------
 let storyDirty = false;
-function leaveStory() {
-  if (S.editStory && storyDirty && !confirm('Leave this story without saving your changes?')) return false;
+async function leaveStory() {
+  if (S.editStory && storyDirty && !await ask('Leave this story without saving your changes?', 'Leave without saving')) return false;
   S.editStory = null; storyDirty = false; return true;
 }
 function panelStories() {
@@ -619,7 +646,7 @@ function panelStories() {
       h('span', { class: 'badge' + (st.published ? ' on' : '') }, st.published ? 'Published' : 'Draft'),
       st.published ? h('a', { class: 'b ghost', href: '/stories/' + st.slug, target: '_blank', rel: 'noopener' }, 'View ↗') : null,
       btn('Edit', () => { S.editStory = st.id; storyDirty = false; render(); }, 'b'),
-      btn('Delete', () => { if (confirm(`Delete the story "${st.title}"? Its photos stay in Photos.`)) act(() => call('/stories/' + st.id, { method: 'DELETE' }), 'Story deleted'); }, 'b danger'))))
+      btn('Delete', () => ask(`Delete the story "${st.title}"? Its photos stay in Photos.`, 'Delete', () => act(() => call('/stories/' + st.id, { method: 'DELETE' }), 'Story deleted')), 'b danger'))))
       : h('p', { class: 'muted' }, 'No stories yet.'));
 }
 
@@ -663,7 +690,7 @@ function storyEditor(story) {
     }, st.published ? 'Story saved and published' : 'Draft saved');
   };
   return h('section', { class: 'story-ed' },
-    h('div', { class: 'row between' }, btn('← All stories', () => { if (leaveStory()) render(); }, 'b ghost'),
+    h('div', { class: 'row between' }, btn('← All stories', async () => { if (await leaveStory()) render(); }, 'b ghost'),
       h('div', { class: 'row' }, story.published ? h('a', { class: 'b ghost', href: '/stories/' + story.slug, target: '_blank', rel: 'noopener' }, 'View ↗') : null, btn('Save', save, 'b primary'))),
     h('div', { class: 'pg' },
       field('Title', titleIn),
@@ -710,7 +737,7 @@ function panelAwards() {
     S.awards.length ? h('ol', { class: 'list' }, S.awards.map(a => h('li', { class: 'item' }, a.photo ? h('span', { class: 'th' }, thumb(a.photo)) : null,
       h('div', { class: 'grow' }, h('b', {}, a.title), h('small', {}, [a.year, label(a.kind), a.organisation].filter(Boolean).join(' · '))),
       btn('Edit', () => dialog('Edit entry', awardForm(a), async fd => { await call('/awards/' + a.id, { method: 'PATCH', body: awardBody(fd) }); await saved('Entry saved')(); }), 'b'),
-      btn('Delete', () => { if (confirm(`Delete "${a.title}"?`)) act(() => call('/awards/' + a.id, { method: 'DELETE' }), 'Entry deleted'); }, 'b danger'))))
+      btn('Delete', () => ask(`Delete "${a.title}"?`, 'Delete', () => act(() => call('/awards/' + a.id, { method: 'DELETE' }), 'Entry deleted')), 'b danger'))))
       : h('p', { class: 'muted' }, 'Nothing listed yet.'));
 }
 
@@ -770,7 +797,7 @@ function importPreview(title, items, problems, source, note) {
 
 function findContests() {
   const wait = h('dialog', { class: 'dlg' }, h('div', { class: 'dlg-form' }, h('h2', {}, 'Finding contests…'), shutter('Searching the web'), h('p', { class: 'muted' }, 'This can take up to a minute.')));
-  document.body.append(wait); wait.showModal();
+  openDialog(wait);
   call('/contests/find', { method: 'POST', body: {} })
     .then(r => { wait.close(); wait.remove(); importPreview('Contests found', r.items, [], 'ai', `Found by ${AI_NAME[r.provider] || 'an AI'} searching the web. It can be wrong: open each link and check the dates and rules before you enter.`); })
     .catch(e => { wait.close(); wait.remove(); toast(e.message, true); if (e.status === 401) showLogin(); });
@@ -831,7 +858,7 @@ function panelContests() {
         h('div', { class: 'row c-badges' }, deadlineBadge(c), feeBadge(c), c.result ? h('span', { class: 'badge on' }, c.result) : null, c.notes ? h('span', { class: 'badge', title: c.notes }, 'Notes') : null)),
       h('select', { 'aria-label': 'Status of ' + c.title, onchange: e => setStatus(c, e.target.value) }, STATUS.map(([v, l]) => h('option', { value: v, selected: c.status === v }, l))),
       btn('Edit', () => dialog('Edit contest', contestForm(c), async fd => { await call('/contests/' + c.id, { method: 'PATCH', body: contestBody(fd) }); await saved('Contest saved')(); }), 'b'),
-      btn('Delete', () => { if (confirm(`Delete "${c.title}" from your list?`)) act(() => call('/contests/' + c.id, { method: 'DELETE' }), 'Contest deleted'); }, 'b danger'))))
+      btn('Delete', () => ask(`Delete "${c.title}" from your list?`, 'Delete', () => act(() => call('/contests/' + c.id, { method: 'DELETE' }), 'Contest deleted')), 'b danger'))))
       : h('p', { class: 'muted' }, view === 'open' ? 'No open contests on your list. Use "Find contests", or import a Markdown list.' : 'Nothing here.'));
 }
 
@@ -852,6 +879,7 @@ function panelSite() {
 }
 
 // ---------- start ----------
+rubberBand(app());
 (async () => {
   try {
     const me = await api('/api/admin/me');
