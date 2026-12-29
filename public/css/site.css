@@ -275,8 +275,15 @@ body.is-over .menu-btn { border-color: rgba(255, 255, 255, .5); color: #fff; }
 .map-clear { margin-top: 8px; justify-self: start; background: none; border: 0; padding: 6px 0; color: var(--mute); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .map-box { isolation: isolate; position: relative; z-index: 0; height: calc(100vh - var(--top) - 190px); height: calc(100svh - var(--top) - 190px); min-height: 420px; background: #0c0b09; border: 1px solid var(--line); }
 .map-pin-wrap { background: none; border: 0; }
-.map-pin { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; color: #fff; font: 600 .75rem var(--body); box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
-.map-pin:empty { width: 18px; height: 18px; margin: 6px; }
+.map-photo { position: relative; display: block; width: 48px; height: 48px; border: 2px solid #fff; border-radius: 6px; background: #14110d; box-shadow: 0 3px 10px rgba(0, 0, 0, .6); }
+.map-photo::after { content: ''; position: absolute; top: 100%; left: 50%; margin: 1px 0 0 -6px; border: 6px solid transparent; border-top-color: #fff; border-bottom: 0; }
+.map-photo.many { box-shadow: 3px -3px 0 -1px #14110d, 4px -4px 0 0 rgba(255, 255, 255, .75), 0 3px 10px rgba(0, 0, 0, .6); }
+.leaflet-container .map-photo img { display: block; width: 100% !important; height: 100%; object-fit: cover; border-radius: 4px; }
+.leaflet-container .map-photo img.whole, .map-pop-i img.whole { object-fit: contain; }
+.map-photo b { position: absolute; top: -10px; right: -10px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; background: #d63a22; border: 2px solid #fff; color: #fff; font: 600 .72rem/18px var(--body); text-align: center; }
+.map-pin-wrap:hover .map-photo, .map-pin-wrap:focus-visible .map-photo { border-color: var(--accent); }
+.map-pin-wrap:hover .map-photo::after, .map-pin-wrap:focus-visible .map-photo::after { border-top-color: var(--accent); }
+.map-pin-wrap:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 6px; }
 .map-pop b { display: block; font: 500 .95rem var(--display); } .map-pop small { color: #6b6257; }
 .map-pop-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 8px; }
 .map-pop-i { padding: 0; border: 0; background: #ddd; aspect-ratio: 1; cursor: pointer; overflow: hidden; }

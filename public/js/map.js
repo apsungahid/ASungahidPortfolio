@@ -1,9 +1,14 @@
-// /map: where the photographs were taken. One pin per place (positions are rounded to about 1 km by the
-// server, so photos from the same spot share a pin, with a count). Clicking a pin lists its photos;
-// a photo opens in the viewer. "Filter by category": nothing ticked shows every photo.
-import { h, api, photoImg, plural } from './util.js';
+// /map: where the photographs were taken. Positions are rounded to about 1 km by the server, so photos from
+// the same spot are one place. Each pin is a photo; places too close to tell apart at the current zoom share
+// one pin with a count. Clicking a shared pin zooms in, a place with several photos lists them, and a single
+// photo opens in the viewer. "Filter by category": nothing ticked shows every photo.
+import { h, api, photoImg, plural, reducedMotion } from './util.js';
 import { openLightbox } from './lightbox.js';
 import { loadLeaflet, makeMap } from './map-util.js';
+
+const SIZE = 48, APART = 58; // pin width, and the least distance between two pins (px)
+const placeName = place => place.photos.find(p => p.location)?.location;
+const onPress = (marker, fn) => marker.on('click', fn).on('keypress', e => { if (e.originalEvent.key === 'Enter') fn(); });
 
 export async function renderMap(root, ctx) {
   const [all, cats, L] = await Promise.all([api('/api/photos'), api('/api/categories'), loadLeaflet()]);
@@ -28,27 +33,60 @@ export async function renderMap(root, ctx) {
   const layer = L.layerGroup().addTo(map);
   ctx.onLeave(() => map.remove());
 
+  let places = [];
+
   function draw(fit) {
-    layer.clearLayers();
     const shown = located.filter(p => !chosen.size || p.categories.some(c => chosen.has(c)));
-    const groups = new Map();
-    for (const p of shown) { const k = p.geo.lat + ',' + p.geo.lng; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
-    for (const photos of groups.values()) {
-      const pin = h('span', { class: 'map-pin' }, photos.length > 1 ? String(photos.length) : '');
-      const where = photos.find(p => p.location)?.location;
-      const marker = L.marker([photos[0].geo.lat, photos[0].geo.lng], {
-        icon: L.divIcon({ html: pin, className: 'map-pin-wrap', iconSize: [30, 30], iconAnchor: [15, 15] }),
-        title: (where ? where + ': ' : '') + plural(photos.length, 'photo'), keyboard: true
-      });
-      const list = h('div', { class: 'map-pop' }, where ? h('b', {}, where) : null, h('small', {}, plural(photos.length, 'photo')),
-        h('div', { class: 'map-pop-grid' }, photos.slice(0, 12).map((p, i) => h('button', { type: 'button', class: 'map-pop-i', 'aria-label': 'View ' + p.title, onclick: e => openLightbox(photos, i, e.currentTarget) },
-          photoImg(p, { sizes: '90px', alt: '' })))),
-        photos.length > 12 ? h('small', {}, `and ${photos.length - 12} more: open one to browse them all`) : null);
-      marker.bindPopup(list, { maxWidth: 320, minWidth: 220 }).addTo(layer);
-    }
-    count.textContent = shown.length ? `${plural(shown.length, 'photo')} in ${plural(groups.size, 'place')}` : 'No photos with a location in these categories.';
-    const pts = shown.map(p => [p.geo.lat, p.geo.lng]);
-    if (pts.length && (fit || chosen.size)) map.fitBounds(pts, { padding: [50, 50], maxZoom: 11 });
+    const byPlace = new Map();
+    for (const p of shown) { const k = p.geo.lat + ',' + p.geo.lng; if (!byPlace.has(k)) byPlace.set(k, { at: [p.geo.lat, p.geo.lng], photos: [] }); byPlace.get(k).photos.push(p); }
+    places = [...byPlace.values()].sort((x, y) => y.photos.length - x.photos.length);
+    count.textContent = shown.length ? `${plural(shown.length, 'photo')} in ${plural(places.length, 'place')}` : 'No photos with a location in these categories.';
+    if (places.length && (fit || chosen.size)) map.fitBounds(places.map(p => p.at), { paddingTopLeft: [50, 85], paddingBottomRight: [50, 30], maxZoom: 11, animate: false } /* pins stand above their point */);
+    pins();
   }
+
+  // One pin per group of places that would overlap at this zoom. A group sits on its biggest place, so
+  // pins are always at least APART pixels from each other.
+  function pins() {
+    const inside = box.contains(document.activeElement);
+    layer.clearLayers();
+    const groups = [];
+    for (const place of places) {
+      const px = map.project(place.at);
+      const near = groups.find(g => Math.hypot(g.px.x - px.x, g.px.y - px.y) < APART);
+      if (near) near.places.push(place); else groups.push({ px, places: [place] });
+    }
+    for (const g of groups) addPin(g.places);
+    if (inside && !box.contains(document.activeElement)) box.focus({ preventScroll: true }); // the focused pin is gone
+  }
+
+  function addPin(group) {
+    const photos = group.flatMap(g => g.photos), names = group.map(placeName).filter(Boolean);
+    const label = photos.length === 1 ? [photos[0].title, names[0]].filter(Boolean).join(', ')
+      : group.length > 1 ? `${plural(photos.length, 'photo')} in ${group.length} places; zoom in`
+        : (names[0] ? names[0] + ': ' : '') + plural(photos.length, 'photo');
+    const marker = L.marker(group[0].at, {
+      icon: L.divIcon({
+        html: h('span', { class: 'map-photo' + (photos.length > 1 ? ' many' : '') }, photoImg(photos[0], { sizes: '48px', alt: '', eager: true }), photos.length > 1 ? h('b', {}, String(photos.length)) : null),
+        className: 'map-pin-wrap', iconSize: [SIZE, SIZE + 7], iconAnchor: [SIZE / 2, SIZE + 7], popupAnchor: [0, -SIZE - 4]
+      }), title: label, keyboard: true, riseOnHover: true
+    }).addTo(layer);
+    const el = marker.getElement();
+    el.setAttribute('aria-label', label);
+
+    if (photos.length === 1) return onPress(marker, () => openLightbox(photos, 0, el));
+    const closer = Math.min(map.getMaxZoom(), Math.max(map.getZoom() + 1, map.getBoundsZoom(L.latLngBounds(group.map(g => g.at)), false, L.point(70, 70))));
+    if (group.length > 1 && closer > map.getZoom()) return onPress(marker, () => map.setView(L.latLngBounds(group.map(g => g.at)).getCenter(), closer, { animate: !reducedMotion() }));
+    marker.bindPopup(photoList(photos, names[0]), { maxWidth: 320, minWidth: 220 });
+  }
+
+  function photoList(photos, where) {
+    return h('div', { class: 'map-pop' }, where ? h('b', {}, where) : null, h('small', {}, plural(photos.length, 'photo')),
+      h('div', { class: 'map-pop-grid' }, photos.slice(0, 12).map((p, i) => h('button', { type: 'button', class: 'map-pop-i', 'aria-label': 'View ' + p.title, onclick: e => openLightbox(photos, i, e.currentTarget) },
+        photoImg(p, { sizes: '90px', alt: '' })))),
+      photos.length > 12 ? h('small', {}, `and ${photos.length - 12} more: open one to browse them all`) : null);
+  }
+
+  map.on('zoomend', pins);
   draw(true);
 }
