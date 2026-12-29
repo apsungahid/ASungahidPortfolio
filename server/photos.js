@@ -35,5 +35,29 @@ export function photoQueries(db) {
   function albums({ slug = null, id = null, withEmpty = false } = {}) {
     return albumRows.all({ slug, id }).filter(r => withEmpty || r.count > 0).map(r => S.album(r, coverOf(r)));
   }
-  return { find, one, albums };
+
+  // Categories with their photo count and cover. The chosen cover counts only while that photo is still in the
+  // category. With none chosen: the first photo that is not already the cover of an earlier category.
+  const categoryRows = db.prepare(`
+    SELECT c.id, c.name, c.slug, c.sort_order, COUNT(pc.photo_id) AS count,
+      (SELECT x.photo_id FROM photo_categories x WHERE x.category_id = c.id AND x.photo_id = c.cover_photo_id) AS cover_photo_id
+    FROM categories c LEFT JOIN photo_categories pc ON pc.category_id = c.id
+    GROUP BY c.id ORDER BY c.sort_order, c.name`);
+  const inCategory = db.prepare(`SELECT p.id FROM photos p JOIN photo_categories pc ON pc.photo_id = p.id
+    WHERE pc.category_id = ? ORDER BY p.lock_crop, p.sort_order, p.id`).pluck();
+  function categories({ slug = null, id = null, withEmpty = false } = {}) {
+    const rows = categoryRows.all();
+    const used = new Set(rows.map(r => r.cover_photo_id).filter(Boolean));
+    return rows.map(r => {
+      let cover = r.cover_photo_id;
+      if (!cover && r.count) {
+        const ids = inCategory.all(r.id);
+        cover = ids.find(x => !used.has(x)) ?? ids[0];
+        used.add(cover);
+      }
+      return [r, cover];
+    }).filter(([r]) => (withEmpty || r.count > 0) && (slug === null || r.slug === slug) && (id === null || r.id === id))
+      .map(([r, cover]) => S.category(r, cover ? one(cover) : null));
+  }
+  return { find, one, albums, categories };
 }

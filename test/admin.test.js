@@ -372,6 +372,30 @@ describe('categories, albums, featured, site, export', () => {
     } finally { s.cleanup(); }
   });
 
+  test('category cover: chosen from its photos, automatic again when cleared or when the photo leaves the category', async () => {
+    const s = await setup();
+    try {
+      const T = r => r.set('X-CSRF-Token', s.token);
+      const patch = body => T(s.agent.patch('/api/admin/categories/2')).send(body);
+      const c = (await patch({ coverPhotoId: 2 }).expect(200)).body;
+      assert.equal(c.cover.title, 'Reef'); assert.equal(c.coverPhotoId, 2); assert.equal(c.name, 'Landscape');
+      await patch({ coverPhotoId: 1 }).expect(400); // not in this category
+      assert.equal((await patch({ name: 'Land' }).expect(200)).body.coverPhotoId, 2, 'renaming keeps the cover');
+      await T(s.agent.patch('/api/admin/photos/2')).send({ categoryIds: [1] }).expect(200);
+      const after = (await request(s.app).get('/api/categories/land').expect(200)).body;
+      assert.equal(after.coverPhotoId, null); assert.equal(after.cover.title, 'Ridge');
+      assert.equal((await patch({ coverPhotoId: null }).expect(200)).body.coverPhotoId, null);
+    } finally { s.cleanup(); }
+  });
+
+  test('an album called "Categories" does not take the address of the Categories view', async () => {
+    const s = await setup();
+    try {
+      const a = (await s.agent.post('/api/admin/albums').set('X-CSRF-Token', s.token).send({ title: 'Categories' }).expect(201)).body;
+      assert.equal(a.slug, 'categories-2');
+    } finally { s.cleanup(); }
+  });
+
   test('albums: CRUD, cover must be one of its photos, reorder; deleting keeps its photos', async () => {
     const s = await setup();
     try {

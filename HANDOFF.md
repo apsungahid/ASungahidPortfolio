@@ -39,6 +39,7 @@ npm test                      # expect 85 passing
 | `/` | Full-screen slideshow of the featured photos: a new photo every 10 s, slow zoom and crossfade |
 | `/gallery` | Album panels, laid out like icc.dualcrest.com/gallery |
 | `/gallery/<album>` | Banner, a row of all albums, photos at their own shape, full-screen viewer |
+| `/gallery/categories`, `/gallery/categories/<category>` | The same, by category (the Albums \| Categories switch on the gallery) |
 | `/stories`, `/stories/<story>` | Photo essays (text and photos in order) |
 | `/awards` | Awards, exhibitions, publications and features by year |
 | `/about`, `/contact` | Edited in the admin; shown in the menu once saved |

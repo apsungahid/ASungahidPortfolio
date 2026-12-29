@@ -16,11 +16,7 @@ export function publicRoutes(db, config = {}) {
   const q = {
     site: db.prepare('SELECT * FROM site WHERE id = 1'),
     pages: db.prepare("SELECT * FROM pages ORDER BY CASE slug WHEN 'about' THEN 0 ELSE 1 END"),
-    page: db.prepare('SELECT * FROM pages WHERE slug = ?'),
-    categories: db.prepare(`
-      SELECT c.id, c.name, c.slug, c.sort_order, COUNT(pc.photo_id) AS count
-      FROM categories c JOIN photo_categories pc ON pc.category_id = c.id
-      GROUP BY c.id ORDER BY c.sort_order, c.name`)
+    page: db.prepare('SELECT * FROM pages WHERE slug = ?')
   };
 
   r.use((req, res, next) => { res.set('Cache-Control', 'no-cache'); next(); });
@@ -46,7 +42,15 @@ export function publicRoutes(db, config = {}) {
   // Home-page slideshow: featured photos in the order chosen in the admin.
   r.get('/featured', (req, res) => res.json(photos.find({ featured: true })));
 
-  r.get('/categories', (req, res) => res.json(q.categories.all().map(S.category)));
+  // Only categories that have photos are public.
+  r.get('/categories', (req, res) => res.json(photos.categories()));
+
+  r.get('/categories/:slug', (req, res) => {
+    const s = parse(slug, req.params.slug);
+    const category = photos.categories({ slug: s })[0];
+    if (!category) throw httpError(404, 'Category not found.');
+    res.json({ ...category, photos: photos.find({ category: s }) });
+  });
 
   // Only albums that have photos are public.
   r.get('/albums', (req, res) => res.json(photos.albums()));
@@ -57,7 +61,7 @@ export function publicRoutes(db, config = {}) {
     if (!album) throw httpError(404, 'Album not found.');
     const list = photos.find({ album: s });
     const used = new Set(list.flatMap(p => p.categories));
-    const categories = q.categories.all().filter(c => used.has(c.name)).map(c => ({ id: c.id, name: c.name, slug: c.slug }));
+    const categories = photos.categories().filter(c => used.has(c.name)).map(c => ({ id: c.id, name: c.name, slug: c.slug }));
     res.json({ ...album, categories, photos: list });
   });
 

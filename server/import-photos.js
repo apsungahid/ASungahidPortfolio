@@ -11,7 +11,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { processImage, removePhotoFiles } from './images.js';
 import { watermarkText } from './brand.js';
-import { uniqueSlug } from './slug.js';
+import { uniqueSlug, RESERVED_ALBUM_SLUGS } from './slug.js';
 
 const IMAGE_RE = /\.(jpe?g|png|webp|avif)$/i;
 const titleFromFilename = n => String(n).replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Untitled';
@@ -43,7 +43,7 @@ export async function importPhotos(db, dirs, folder, { manifest = null, album = 
       const found = db.prepare('SELECT id FROM albums WHERE title = ?').pluck().get(title);
       const a = albumInfo.get(title) || {};
       const aid = found ?? db.prepare('INSERT INTO albums (title, slug, blurb, year, sort_order) VALUES (?, ?, ?, ?, ?)')
-        .run(title, uniqueSlug(title, s => !!slugTaken('albums').get(s)), a.blurb ?? null, a.year ?? null, nextOrder('albums')).lastInsertRowid;
+        .run(title, uniqueSlug(title, s => RESERVED_ALBUM_SLUGS.has(s) || !!slugTaken('albums').get(s)), a.blurb ?? null, a.year ?? null, nextOrder('albums')).lastInsertRowid;
       albumIds.set(title, aid); return aid;
     };
     const catId = n => {

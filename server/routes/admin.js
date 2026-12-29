@@ -5,7 +5,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { parse, httpError } from '../validate.js';
-import { uniqueSlug } from '../slug.js';
+import { uniqueSlug, RESERVED_ALBUM_SLUGS } from '../slug.js';
 import * as S from '../serialize.js';
 import { photoQueries } from '../photos.js';
 import { processImage, removePhotoFiles, MAX_FILE_BYTES, MAX_FILES } from '../images.js';
@@ -59,7 +59,7 @@ const pageSlug = z.enum(['about', 'contact']);
 const albumCreate = z.object({ title: name(120), blurb: text(1000).optional(), year: year.optional() }).strict();
 const albumPatch = z.object({ title: name(120), blurb: text(1000), year, coverPhotoId: z.preprocess(blankToNull, id.nullable()) }).partial().strict();
 const categoryCreate = z.object({ name: name(40) }).strict();
-const categoryPatch = z.object({ name: name(40), sortOrder: z.coerce.number().int().min(0).max(100000) }).partial().strict();
+const categoryPatch = z.object({ name: name(40), sortOrder: z.coerce.number().int().min(0).max(100000), coverPhotoId: z.preprocess(blankToNull, id.nullable()) }).partial().strict();
 const reorder = z.object({ ids: ids.min(1) }).strict();
 const featuredList = z.object({ ids: ids.max(50) }).strict();
 
@@ -83,8 +83,6 @@ export function adminRoutes(db, config) {
   r.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
   const q = {
-    categoryAll: db.prepare(`SELECT c.*, COUNT(pc.photo_id) AS count FROM categories c
-      LEFT JOIN photo_categories pc ON pc.category_id = c.id GROUP BY c.id ORDER BY c.sort_order, c.name`),
     categoryById: db.prepare('SELECT * FROM categories WHERE id = ?'),
     categoryByName: db.prepare('SELECT * FROM categories WHERE name = ? COLLATE NOCASE'),
     slugTaken: table => db.prepare(`SELECT 1 FROM ${table} WHERE slug = ? AND id IS NOT ?`),
@@ -92,7 +90,7 @@ export function adminRoutes(db, config) {
     albumById: db.prepare('SELECT * FROM albums WHERE id = ?'),
     photoRow: db.prepare('SELECT * FROM photos WHERE id = ?')
   };
-  const slugFor = (table, t, selfId = null) => { const st = q.slugTaken(table); return uniqueSlug(t, s => !!st.get(s, selfId)); };
+  const slugFor = (table, t, selfId = null) => { const st = q.slugTaken(table); return uniqueSlug(t, s => (table === 'albums' && RESERVED_ALBUM_SLUGS.has(s)) || !!st.get(s, selfId)); };
   const mustExist = (stmt, value, what) => { const row = stmt.get(value); if (!row) throw httpError(404, `${what} not found.`); return row; };
   const checkCategories = list => { for (const c of list) if (!q.categoryById.get(c)) throw httpError(400, `categoryIds: category ${c} does not exist`); };
   const checkAlbum = a => { if (a != null && !q.albumById.get(a)) throw httpError(400, `albumId: album ${a} does not exist`); };
@@ -111,6 +109,7 @@ export function adminRoutes(db, config) {
     for (const x of list) if (!exists.get(x)) throw httpError(400, `ids: ${x} does not exist`);
     list.forEach((x, i) => upd.run(i, x));
   })();
+  const categoryOut = cid => photos.categories({ id: cid, withEmpty: true })[0];
   const albumOut = aid => photos.albums({ id: aid, withEmpty: true })[0];
 
   // ---- photos ----
@@ -228,21 +227,25 @@ export function adminRoutes(db, config) {
   });
 
   // ---- categories ----
-  r.get('/categories', (req, res) => res.json(q.categoryAll.all().map(S.category)));
+  r.get('/categories', (req, res) => res.json(photos.categories({ withEmpty: true })));
   r.post('/categories', (req, res) => {
     const v = parse(categoryCreate, req.body ?? {});
     if (q.categoryByName.get(v.name)) throw httpError(409, 'A category with that name already exists.');
     const cid = ensureCategory(v.name);
-    res.status(201).json(S.category({ ...q.categoryById.get(cid), count: 0 }));
+    res.status(201).json(categoryOut(cid));
   });
   r.patch('/categories/:id', (req, res) => {
     const cid = parse(id, req.params.id);
     const cur = mustExist(q.categoryById, cid, 'Category');
     const v = parse(categoryPatch, req.body ?? {});
     if (v.name) { const clash = q.categoryByName.get(v.name); if (clash && clash.id !== cid) throw httpError(409, 'A category with that name already exists.'); }
-    db.prepare('UPDATE categories SET name = ?, slug = ?, sort_order = ? WHERE id = ?')
-      .run(v.name ?? cur.name, v.name && v.name !== cur.name ? slugFor('categories', v.name, cid) : cur.slug, v.sortOrder ?? cur.sort_order, cid);
-    res.json(S.category(q.categoryAll.all().find(c => c.id === cid)));
+    if (v.coverPhotoId != null && !db.prepare('SELECT 1 FROM photo_categories WHERE category_id = ? AND photo_id = ?').get(cid, v.coverPhotoId)) {
+      throw httpError(400, 'coverPhotoId: the cover must be a photo in this category');
+    }
+    db.prepare('UPDATE categories SET name = ?, slug = ?, sort_order = ?, cover_photo_id = ? WHERE id = ?')
+      .run(v.name ?? cur.name, v.name && v.name !== cur.name ? slugFor('categories', v.name, cid) : cur.slug, v.sortOrder ?? cur.sort_order,
+        'coverPhotoId' in v ? v.coverPhotoId : cur.cover_photo_id, cid);
+    res.json(categoryOut(cid));
   });
   r.delete('/categories/:id', (req, res) => {
     const cid = parse(id, req.params.id);

@@ -9,6 +9,9 @@ export function slugify(text) {
     .slice(0, 80).replace(/-+$/, '') || 'untitled';
 }
 
+// /gallery/categories is the gallery's Categories view, so no album may take that address.
+export const RESERVED_ALBUM_SLUGS = new Set(['categories']);
+
 // Returns slug, or slug-2, slug-3... so it is not in `taken` (a Set or a function).
 export function uniqueSlug(text, taken) {
   const has = typeof taken === 'function' ? taken : s => taken.has(s);

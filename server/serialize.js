@@ -30,8 +30,10 @@ export const page = (row, photo = null) => ({
   photoId: row.photo_id ?? null, photo, updatedAt: row.updated_at ?? null
 });
 
-export const category = row => ({
-  id: row.id, name: row.name, slug: row.slug, sortOrder: row.sort_order, count: row.count ?? 0
+// A category. `cover` is the cover photo (or null); coverPhotoId is the owner's choice (null = picked automatically).
+export const category = (row, cover = null) => ({
+  id: row.id, name: row.name, slug: row.slug, sortOrder: row.sort_order, count: row.count ?? 0,
+  coverPhotoId: row.cover_photo_id ?? null, cover
 });
 
 // An album. `cover` is the cover photo (or null), already serialized by the caller.

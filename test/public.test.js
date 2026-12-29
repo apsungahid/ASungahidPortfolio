@@ -61,6 +61,17 @@ test('GET /api/categories lists only categories with photos, with counts', async
   const { app } = makeApp({}, { seed: true });
   const cats = (await request(app).get('/api/categories').expect(200)).body;
   assert.deepEqual(cats.map(c => [c.name, c.count]), [['Wildlife', 2], ['Landscape', 2]]);
+  assert.deepEqual(cats.map(c => c.cover.title), ['Whale shark', 'Ridge'], 'covers are picked automatically, not the same photo twice');
+});
+
+test('GET /api/categories/:slug returns the category and its photos from every album; unknown and empty ones are 404', async () => {
+  const { app } = makeApp({}, { seed: true });
+  const c = (await request(app).get('/api/categories/landscape').expect(200)).body;
+  assert.equal(c.name, 'Landscape'); assert.equal(c.count, 2);
+  assert.deepEqual(c.photos.map(p => [p.title, p.albumSlug]), [['Reef', 'gentle-giants'], ['Ridge', 'mountain-mornings']]);
+  assert.ok(!('notes' in c.photos[0]));
+  await request(app).get('/api/categories/portraits').expect(404); // no photos
+  await request(app).get('/api/categories/nope').expect(404);
 });
 
 test('photos carry derivative URLs without upscaling', async () => {

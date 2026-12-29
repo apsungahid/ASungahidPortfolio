@@ -27,6 +27,14 @@ export function pageMeta(db, config) {
   let template = null;
   const readTemplate = () => (config.isProd && template) || (template = readFileSync(path.join(config.publicDir, 'index.html'), 'utf8'));
 
+  // /gallery/categories and /gallery/categories/<category>
+  function describeCategories(slug, { base, notFound, name }) {
+    const list = photos.categories();
+    if (!slug) return list.length ? { ...base, title: `Gallery by category · ${name}`, description: `${list.map(c => c.name).join(', ')}. Photographs by ${name}.`, image: list[0].cover } : notFound;
+    const c = list.find(x => x.slug === slug);
+    return c ? { ...base, title: `${c.name} photographs · ${name}`, description: `${c.count} ${c.name} photograph${c.count === 1 ? '' : 's'} by ${name}.`, image: c.cover } : notFound;
+  }
+
   // { status, title, description, image } for a public page address.
   function describe(pathname) {
     const site = q.site.get() || {};
@@ -34,6 +42,7 @@ export function pageMeta(db, config) {
     const base = { status: 200, name, description: site.tagline || `Photography by ${name}.`, image: null };
     const notFound = { ...base, status: 404, title: `Page not found · ${name}`, description: 'That page does not exist, or it has moved.' };
     const parts = pathname.replace(/\/+$/, '').split('/').filter(Boolean);
+    if (parts[0] === 'gallery' && parts[1] === 'categories' && parts.length <= 3) return describeCategories(parts[2], { base, notFound, name });
     const [a, b, extra] = parts;
     if (extra || (b && !SLUG_RE.test(b))) return notFound;
     if (!a) return { ...base, title: name, image: firstPhoto() };
@@ -92,6 +101,8 @@ export function pageMeta(db, config) {
 
   function sitemap() {
     const urls = [['/'], ['/gallery'], ...photos.albums().map(al => ['/gallery/' + al.slug])];
+    const cats = photos.categories();
+    if (cats.length) urls.push(['/gallery/categories'], ...cats.map(c => ['/gallery/categories/' + c.slug]));
     const stories = q.stories.all();
     if (stories.length) urls.push(['/stories'], ...stories.map(s => ['/stories/' + s.slug, s.updated_at]));
     if (q.anyAwards.get()) urls.push(['/awards']);

@@ -1,11 +1,12 @@
 // Public site entry: loads the site details, paints header and footer, and routes by address.
-// Pages: /  (home slideshow), /gallery (albums), /gallery/<album> (one album), /stories, /stories/<story>,
+// Pages: /  (home slideshow), /gallery (albums), /gallery/<album> (one album),
+// /gallery/categories, /gallery/categories/<category>, /stories, /stories/<story>,
 // /awards, /about, /contact. Stories, Awards, About and Contact appear in the menu once they have content.
 // Anything else: not found.
 import { h, $, api, icon, shutter, platformIcon } from './util.js';
 import { platformName, linkText } from './platforms.js';
 import { renderHome } from './home.js';
-import { renderGallery, renderAlbum } from './gallery.js';
+import { renderGallery, renderCategories, renderAlbum, renderCategory } from './gallery.js';
 import { renderAbout, renderContact } from './pages.js';
 import { renderStories, renderStory, renderAwards } from './stories.js';
 import { closeLightbox } from './lightbox.js';
@@ -14,6 +15,8 @@ import { renderMap } from './map.js';
 const ROUTES = [
   [/^\/$/, renderHome, 'home'],
   [/^\/gallery\/?$/, renderGallery, 'gallery'],
+  [/^\/gallery\/categories\/?$/, renderCategories, 'gallery'], // before the album route
+  [/^\/gallery\/categories\/([a-z0-9-]+)\/?$/, renderCategory, 'gallery'],
   [/^\/gallery\/([a-z0-9-]+)\/?$/, renderAlbum, 'gallery'],
   [/^\/stories\/?$/, renderStories, 'stories'],
   [/^\/stories\/([a-z0-9-]+)\/?$/, renderStory, 'stories'],

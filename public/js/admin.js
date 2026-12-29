@@ -122,6 +122,13 @@ function panelHome() {
 }
 
 // ---------- albums ----------
+// Cover choice: one radio per photo; `auto` adds a first "Automatic" option (value '').
+function coverChoice(photos, coverId, empty, auto = false) {
+  return h('fieldset', { class: 'covers' }, h('legend', {}, 'Cover photo'),
+    auto && photos.length ? h('label', { class: 'cover-opt' }, h('input', { type: 'radio', name: 'coverPhotoId', value: '', checked: !coverId }), h('span', { class: 'cover-auto' }, 'Automatic'), h('span', {}, 'Picked for you')) : null,
+    photos.length ? photos.map(p => h('label', { class: 'cover-opt' }, h('input', { type: 'radio', name: 'coverPhotoId', value: p.id, checked: coverId === p.id }), thumb(p), h('span', {}, p.title)))
+      : h('p', { class: 'muted' }, empty));
+}
 function albumForm(a = {}) {
   const photos = a.id ? S.photos.filter(p => p.albumId === a.id) : [];
   const coverId = a.coverPhotoId ?? (a.cover && a.cover.id);
@@ -129,9 +136,7 @@ function albumForm(a = {}) {
     field('Title', input('title', a.title, { required: true, maxlength: 120 })),
     field('Year', yearSelect('year', a.year)),
     field('Description', h('textarea', { name: 'blurb', rows: 3, maxlength: 1000 }, a.blurb || ''), 'Shown under the title on the album page.'),
-    a.id ? h('fieldset', { class: 'covers' }, h('legend', {}, 'Cover photo'),
-      photos.length ? photos.map(p => h('label', { class: 'cover-opt' }, h('input', { type: 'radio', name: 'coverPhotoId', value: p.id, checked: coverId === p.id }), thumb(p), h('span', {}, p.title)))
-        : h('p', { class: 'muted' }, 'Add photos to this album to choose a cover.')) : null
+    a.id ? coverChoice(photos, coverId, 'Add photos to this album to choose a cover.') : null
   ];
 }
 const albumBody = fd => {
@@ -442,16 +447,18 @@ function panelPhotos() {
 function panelCategories() {
   const ids = S.categories.map(c => c.id);
   const reorder = list => act(() => call('/categories/reorder', { method: 'POST', body: { ids: list } }), 'Order saved');
-  const nameForm = (v = '') => [field('Name', input('name', v, { required: true, maxlength: 40 }))];
+  const form = (c = {}) => [field('Name', input('name', c.name, { required: true, maxlength: 40 })),
+    c.id ? coverChoice(S.photos.filter(p => p.categories.includes(c.name)), c.coverPhotoId, 'Add this category to some photos to choose a cover.', true) : null];
+  const body = fd => ({ name: fd.get('name'), ...(fd.has('coverPhotoId') ? { coverPhotoId: Number(fd.get('coverPhotoId')) || null } : {}) });
   return h('section', {},
     h('div', { class: 'row between' }, h('h1', {}, 'Categories'),
-      btn('New category', () => dialog('New category', nameForm(), async fd => { await call('/categories', { method: 'POST', body: { name: fd.get('name') } }); await saved('Category added')(); }), 'b primary')),
-    h('p', { class: 'muted' }, 'Categories are the tabs inside an album (All, Wildlife, Landscape…). A photo can have several.'),
-    S.categories.length ? h('ol', { class: 'list' }, S.categories.map((c, i) => h('li', { class: 'item' },
-      h('div', { class: 'grow' }, h('b', {}, c.name), h('small', {}, plural(c.count, 'photo'))),
+      btn('New category', () => dialog('New category', form(), async fd => { await call('/categories', { method: 'POST', body: { name: fd.get('name') } }); await saved('Category added')(); }), 'b primary')),
+    h('p', { class: 'muted' }, 'Visitors can switch the Gallery page from Albums to Categories: each category is one tall panel, in this order. A photo can have several categories, and categories with no photos are hidden from visitors.'),
+    S.categories.length ? h('ol', { class: 'list' }, S.categories.map((c, i) => h('li', { class: 'item' }, h('span', { class: 'th' }, thumb(c.cover)),
+      h('div', { class: 'grow' }, h('b', {}, c.name), h('small', {}, [plural(c.count, 'photo'), c.count ? null : 'hidden until it has photos'].filter(Boolean).join(' · '))),
       btn('↑', () => reorder(move(ids, i, -1)), 'b icon', { 'aria-label': 'Move ' + c.name + ' up', disabled: i === 0 }),
       btn('↓', () => reorder(move(ids, i, 1)), 'b icon', { 'aria-label': 'Move ' + c.name + ' down', disabled: i === S.categories.length - 1 }),
-      btn('Rename', () => dialog('Rename category', nameForm(c.name), async fd => { await call('/categories/' + c.id, { method: 'PATCH', body: { name: fd.get('name') } }); await saved('Category renamed')(); }), 'b'),
+      btn('Edit', () => dialog('Edit category', form(c), async fd => { await call('/categories/' + c.id, { method: 'PATCH', body: body(fd) }); await saved('Category saved')(); }), 'b'),
       btn('Delete', () => act(() => call('/categories/' + c.id, { method: 'DELETE' }), 'Category deleted'), 'b danger', { disabled: c.count > 0, title: c.count ? 'Take it off its photos first' : null }))))
       : h('p', { class: 'muted' }, 'No categories yet.'));
 }

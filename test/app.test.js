@@ -34,13 +34,13 @@ test('serves the site pages at their addresses, the admin page, and a 404 page f
   db.prepare("INSERT INTO pages (slug, title, intro) VALUES ('about', 'About me', 'I photograph whales.')").run();
   db.prepare("INSERT INTO stories (title, slug, intro, published) VALUES ('Oslob', 'oslob', 'A morning at sea.', 1), ('Draft', 'draft', NULL, 0)").run();
   db.prepare("INSERT INTO awards (title, year) VALUES ('Finalist', 2025)").run();
-  for (const p of ['/', '/gallery', '/gallery/gentle-giants', '/stories', '/stories/oslob', '/awards', '/about']) {
+  for (const p of ['/', '/gallery', '/gallery/gentle-giants', '/gallery/categories', '/gallery/categories/wildlife', '/stories', '/stories/oslob', '/awards', '/about']) {
     const res = await request(app).get(p).expect(200).expect('Content-Type', /html/);
     assert.match(res.text, /<script type="module" src="\/js\/site.js">/, p);
     assert.match(res.text, /<meta property="og:title"/, p);
   }
   assert.match((await request(app).get('/admin').expect(200)).text, /<script type="module" src="\/js\/admin.js">/);
-  for (const p of ['/no-such-page', '/gallery/no-such-album', '/stories/draft', '/contact', '/gallery/a/b', '/gallery/Bad_Slug']) {
+  for (const p of ['/no-such-page', '/gallery/no-such-album', '/stories/draft', '/contact', '/gallery/a/b', '/gallery/categories/portraits', '/gallery/categories/nope', '/gallery/categories/wildlife/x', '/gallery/Bad_Slug']) {
     const res = await request(app).get(p).expect(404).expect('Content-Type', /html/);
     assert.match(res.text, /site.js/, p); assert.match(res.text, /noindex/, p);
   }
@@ -61,6 +61,8 @@ test('each page has its own title, description and link-preview tags', async () 
   const album = (await request(app).get('/gallery/gentle-giants')).text;
   assert.match(album, /<title>Gentle Giants · Test Studio<\/title>/);
   assert.match(album, /<meta property="og:description" content="Sharks.">/);
+  const category = (await request(app).get('/gallery/categories/wildlife')).text;
+  assert.match(category, /<title>Wildlife photographs · Test Studio<\/title>/);
   const story = (await request(app).get('/stories/oslob')).text;
   assert.match(story, /<title>Oslob &amp; &lt;the&gt; sea · Test Studio<\/title>/, 'titles are escaped');
   assert.match(story, /content="A &quot;morning&quot; at sea."/);
@@ -72,8 +74,8 @@ test('sitemap.xml lists public pages only; robots.txt keeps out the admin', asyn
   const { app, db } = makeApp({}, { seed: true });
   db.prepare("INSERT INTO stories (title, slug, published) VALUES ('Oslob', 'oslob', 1), ('Draft', 'draft', 0)").run();
   const map = (await request(app).get('/sitemap.xml').expect(200).expect('Content-Type', /xml/)).text;
-  for (const u of ['/', '/gallery', '/gallery/gentle-giants', '/gallery/mountain-mornings', '/stories', '/stories/oslob']) assert.match(map, new RegExp('<loc>http://localhost:3000' + u.replace(/\//g, '\\/') + '</loc>'), u);
-  for (const u of ['draft', 'empty-album', '/awards', '/about', '/admin']) assert.doesNotMatch(map, new RegExp(u), u);
+  for (const u of ['/', '/gallery', '/gallery/gentle-giants', '/gallery/mountain-mornings', '/gallery/categories', '/gallery/categories/wildlife', '/stories', '/stories/oslob']) assert.match(map, new RegExp('<loc>http://localhost:3000' + u.replace(/\//g, '\\/') + '</loc>'), u);
+  for (const u of ['draft', 'empty-album', 'categories/portraits', '/awards', '/about', '/admin']) assert.doesNotMatch(map, new RegExp(u), u);
   const robots = (await request(app).get('/robots.txt').expect(200).expect('Content-Type', /text\/plain/)).text;
   assert.match(robots, /Disallow: \/admin/); assert.match(robots, /Sitemap: http:\/\/localhost:3000\/sitemap.xml/);
 });

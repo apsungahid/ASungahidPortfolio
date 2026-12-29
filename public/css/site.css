@@ -103,6 +103,13 @@ body.is-home .foot { display: none; }
 @media (hover: none) { .panel-img img { filter: brightness(.62); } }
 @media (prefers-reduced-motion: reduce) { .panel-img img, .panel-txt::before { transition: none; } .panel:hover .panel-img img { transform: scale(1.02); } }
 
+/* Albums | Categories switch, over the top of the panels */
+.view-switch { display: inline-flex; padding: 4px; background: rgba(18, 16, 13, .72); border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; backdrop-filter: blur(8px); }
+.gallery .view-switch { position: absolute; z-index: 3; left: 50%; top: calc(var(--top) + 22px); transform: translateX(-50%); }
+.view-switch a { padding: 11px 20px; font: 500 .74rem/1 var(--body); letter-spacing: .14em; text-transform: uppercase; text-decoration: none; color: rgba(255, 255, 255, .82); border-radius: 999px; transition: background .2s, color .2s; }
+.view-switch a:hover { color: #fff; }
+.view-switch a[aria-current='page'] { background: var(--ink); color: var(--bg); }
+
 /* album page */
 .album-hero { position: relative; min-height: 62vh; display: flex; align-items: flex-end; overflow: hidden; background: #000; }
 .album-hero-img { position: absolute; inset: 0; }
